@@ -1,0 +1,3343 @@
+#include <WiFi.h>
+#include <WebServer.h>
+#include <WebSocketsServer.h>
+#include <ArduinoJson.h>
+#include <math.h>
+
+// WiFi Configuration
+const char* ssid = "AIVehicleCockpit";
+const char* password = "12345678";
+
+WebServer server(80);
+WebSocketsServer webSocket = WebSocketsServer(81);
+
+// ================= AI STRUCTURES =================
+
+// AI Models and Predictions
+struct AIModel {
+  float driverPattern[24];      // Driver behavior pattern over 24 hours
+  float routeEfficiency[100];    // Route efficiency predictions
+  float maintenancePredictions[10]; // Predictive maintenance
+  float anomalyScore;            // Current anomaly detection score
+  String drivingRecommendation;  // AI driving recommendations
+  bool aiAssistActive;           // AI assistance mode
+  float fuelEfficiency;          // Predicted fuel efficiency
+  float arrivalTime;             // Predicted arrival time
+  float riskLevel;               // Current risk assessment
+  int learningIterations;        // ML model iterations
+  float modelConfidence;         // AI model confidence level
+};
+
+// Driver Profile
+struct DriverProfile {
+  String driverName;
+  String driverLevel;           // Beginner, Intermediate, Expert
+  float experienceScore;
+  int totalTrips;
+  float avgReactionTime;
+  float preferredSpeed;
+  int nightDrivingCount;
+  float fuelEfficiencyAvg;
+  float safetyRating;
+  String commonRoutes[5];
+  float skillProgress[5];       // Progress in different skills
+};
+
+// Predictive Maintenance
+struct PredictiveMaintenance {
+  float componentHealth[10];     // Health predictions for components
+  float failureProbability[10];  // Probability of failure
+  int estimatedLifetime[10];     // Estimated remaining lifetime (days)
+  String maintenanceAlerts[5];   // AI-generated alerts
+  float costPredictions[5];      // Estimated maintenance costs
+  bool urgentMaintenance;        // Urgent maintenance flag
+  float confidenceScore;         // Prediction confidence
+};
+
+// AI Assistant
+struct AIAssistant {
+  bool voiceActive;              // Voice assistance active
+  bool adaptiveCruise;           // Adaptive cruise control
+  bool laneAssist;               // Lane keeping assist
+  bool collisionWarning;         // Collision warning system
+  bool driverMonitoring;         // Driver monitoring
+  bool ecoMode;                  // Eco driving mode
+  bool sportMode;                // Sport mode
+  bool autoPark;                 // Auto park assist
+  float recommendedFollowingDist;// Recommended following distance
+  String navigationGuidance;     // AI navigation guidance
+  int trafficDensity;            // Current traffic density (0-100)
+  float weatherImpact;           // Weather impact on driving
+};
+
+// ================= ENHANCED STRUCTURES =================
+
+// Health Indicator
+struct HealthIndicator {
+  String id;
+  String name;
+  String icon;
+  int value;
+  String status;
+  String color;
+  float trend;                   // Health trend (+/-)
+  int predictedLifetime;         // Predicted remaining lifetime
+};
+
+// Vehicle Data
+struct VehicleData {
+  float speed = 0;
+  float brakePressure = 0;
+  float engineTemp = 85.0;
+  float batteryVoltage = 12.6;
+  float throttle = 0;
+  float fuelLevel = 78.5;
+  float rpm = 800;
+  float acceleration = 0;
+  int gear = 1;
+  bool parkingBrake = true;
+  bool engineOn = false;
+  bool headlights = false;
+  bool leftIndicator = false;
+  bool rightIndicator = false;
+  bool hazardLights = false;
+  bool doorsLocked = true;
+  float gpsLat = 0;              // Simulated GPS
+  float gpsLng = 0;
+  float altitude = 0;
+  float heading = 0;
+  int satelliteCount = 8;
+};
+
+// Driver Behavior
+struct BehaviorMetrics {
+  int harshBrakingEvents = 0;
+  int rapidAccelEvents = 0;
+  float safetyScore = 100.0;
+  String drivingStyle = "Smooth";
+  float avgSpeed = 0;
+  float maxSpeed = 0;
+  int tripHarshBraking = 0;
+  int tripRapidAccel = 0;
+  float avgDeceleration = 0;
+  float avgAcceleration = 0;
+  bool seatbeltOn = false;
+  float drivingTime = 0;
+  float nightDrivingTime = 0;
+  float reactionTime = 0.5;       // Average reaction time (seconds)
+  int distractionEvents = 0;       // Driver distraction count
+  float smoothnessScore = 100;     // Driving smoothness
+  int laneDepartures = 0;          // Lane departure count
+  float followingDistance = 0;     // Following distance (meters)
+  int fatigueLevel = 0;            // Driver fatigue (0-100)
+  int focusScore = 100;            // Driver focus score
+};
+
+// Maintenance Data
+struct MaintenanceData {
+  int brakeHealth = 100;
+  int engineHealth = 100;
+  int batteryHealth = 95;
+  int tireHealth = 92;
+  float engineHours = 0;
+  int serviceDueDays = 45;
+  bool needsService = false;
+  int oilLife = 100;
+  int airFilter = 85;
+  int cabinFilter = 80;
+  int transmissionHealth = 100;
+  int suspensionHealth = 95;
+  int coolingSystemHealth = 98;
+  int electricalHealth = 96;
+};
+
+// Warning System
+struct WarningSystem {
+  bool engineOverheat = false;
+  bool lowFuel = false;
+  bool lowBattery = false;
+  bool checkEngine = false;
+  bool tirePressure = false;
+  bool absFault = false;
+  bool airbagFault = false;
+  bool seatbeltWarning = false;
+  bool doorAjar = false;
+  bool collisionRisk = false;
+  bool laneDeparture = false;
+  bool driverFatigue = false;
+  bool maintenanceUrgent = false;
+  String activeWarnings[8];
+  int warningCount = 0;
+  unsigned long lastWarningUpdate = 0;
+};
+
+// ================= AI GLOBAL VARIABLES =================
+
+AIModel aiModel;
+DriverProfile driver;
+PredictiveMaintenance predMaintenance;
+AIAssistant aiAssistant;
+VehicleData vehicle;
+BehaviorMetrics behavior;
+MaintenanceData maintenance;
+HealthIndicator healthIndicators[6];  // Increased to 6 indicators
+WarningSystem warnings;
+
+// Simulation variables
+bool simulationActive = false;
+unsigned long lastUpdate = 0;
+unsigned long tripStartTime = 0;
+float totalDistance = 0;
+float lastSpeed = 0;
+int tripCount = 0;
+
+// Pedal control variables
+bool acceleratorPressed = false;
+bool brakePressed = false;
+unsigned long lastPedalUpdate = 0;
+
+// Behavior tracking
+unsigned long lastHarshBrake = 0;
+unsigned long lastRapidAccel = 0;
+unsigned long lastLaneDeparture = 0;
+unsigned long lastDistractionCheck = 0;
+
+// Indicator animation
+bool indicatorState = false;
+unsigned long lastIndicatorToggle = 0;
+
+// Night mode
+bool nightMode = false;
+unsigned long lastNightCheck = 0;
+
+// AI Learning data arrays
+float speedHistory[3600] = {0};      // Last hour of speed data (1 second intervals)
+int speedIndex = 0;
+float fuelHistory[360] = {0};         // Last hour fuel data (10 second intervals)
+int fuelIndex = 0;
+float brakeHistory[3600] = {0};       // Brake pressure history
+int brakeIndex = 0;
+float accelHistory[3600] = {0};       // Acceleration history
+int accelIndex = 0;
+unsigned long lastLearningUpdate = 0;
+
+// ================= FUNCTION DECLARATIONS =================
+void initializeAI();
+void initializeHealthIndicators();
+void handlePedalControls();
+void updateIndicators();
+void updateNightMode();
+void updateWarnings();
+void updateSimulation();
+void checkDriverBehavior(float deltaTime);
+void updateDrivingStyle();
+void updateBehaviorMetrics();
+void updateHealthIndicators();
+void updateAILearning();
+void analyzeDriverPattern();
+void predictFuelEfficiency();
+void detectAnomalies();
+void updateRiskAssessment();
+void updateDriverMonitoring();
+void updatePredictiveMaintenance();
+void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length);
+void handleWebSocketMessage(uint8_t num, char* payload);
+void sendWebSocketData();
+void handleRoot();
+void handleApiData();
+void handleAIData();
+void handlePredictions();
+void handleDriverData();
+void handleEngineControl();
+void handleAIAssist();
+void handleAdaptiveCruise();
+void handleReset();
+
+// ================= AI INITIALIZATION =================
+
+void initializeAI() {
+  // Initialize AI model
+  for (int i = 0; i < 24; i++) {
+    aiModel.driverPattern[i] = 50.0 + random(-20, 20);  // Random initial pattern
+  }
+  
+  for (int i = 0; i < 100; i++) {
+    aiModel.routeEfficiency[i] = 85.0 + random(-10, 10);
+  }
+  
+  for (int i = 0; i < 10; i++) {
+    aiModel.maintenancePredictions[i] = 90.0;
+    predMaintenance.componentHealth[i] = 95.0;
+    predMaintenance.failureProbability[i] = 5.0;
+    predMaintenance.estimatedLifetime[i] = 365;
+  }
+  
+  aiModel.anomalyScore = 0;
+  aiModel.drivingRecommendation = "Normal driving conditions";
+  aiModel.aiAssistActive = true;
+  aiModel.fuelEfficiency = 15.5;  // km/l
+  aiModel.riskLevel = 0;
+  aiModel.learningIterations = 0;
+  aiModel.modelConfidence = 0.85;  // Start with 85% confidence
+  
+  // Initialize driver profile
+  driver.driverName = "Default Driver";
+  driver.driverLevel = "Intermediate";
+  driver.experienceScore = 65.0;
+  driver.totalTrips = 0;
+  driver.avgReactionTime = 0.5;
+  driver.preferredSpeed = 80.0;
+  driver.nightDrivingCount = 0;
+  driver.fuelEfficiencyAvg = 15.0;
+  driver.safetyRating = 95.0;
+  
+  for (int i = 0; i < 5; i++) {
+    driver.skillProgress[i] = 70.0;
+  }
+  
+  // Initialize AI assistant
+  aiAssistant.voiceActive = false;
+  aiAssistant.adaptiveCruise = false;
+  aiAssistant.laneAssist = true;
+  aiAssistant.collisionWarning = true;
+  aiAssistant.driverMonitoring = true;
+  aiAssistant.ecoMode = false;
+  aiAssistant.sportMode = false;
+  aiAssistant.autoPark = false;
+  aiAssistant.recommendedFollowingDist = 30.0;  // meters
+  aiAssistant.trafficDensity = 30;
+  aiAssistant.weatherImpact = 0;
+  
+  Serial.println("AI Systems Initialized");
+}
+
+void initializeHealthIndicators() {
+  healthIndicators[0] = {"brake", "Brakes", "fa-car-brake", 100, "Good", "#10b981", 0, 365};
+  healthIndicators[1] = {"engine", "Engine", "fa-engine", 100, "Good", "#10b981", 0, 180};
+  healthIndicators[2] = {"battery", "Battery", "fa-battery-full", 95, "Good", "#10b981", -0.5, 200};
+  healthIndicators[3] = {"tire", "Tires", "fa-circle", 92, "Good", "#10b981", -0.2, 150};
+  healthIndicators[4] = {"transmission", "Transmission", "fa-cogs", 100, "Good", "#10b981", 0, 365};
+  healthIndicators[5] = {"suspension", "Suspension", "fa-car", 95, "Good", "#10b981", -0.1, 200};
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(1000);
+  
+  Serial.println("\n=== AI-Powered Vehicle Cockpit System ===");
+  Serial.println("Premium Edition v3.0 - AI Enhanced");
+  Serial.println("Features: AI Driver Assistance, Predictive Maintenance, Behavior Analysis");
+  
+  // Initialize AI systems
+  initializeAI();
+  
+  // Initialize health indicators
+  initializeHealthIndicators();
+  
+  // Create WiFi Access Point
+  Serial.println("Creating WiFi AP...");
+  WiFi.softAP(ssid, password);
+  
+  Serial.println("WiFi AP Started");
+  Serial.print("SSID: ");
+  Serial.println(ssid);
+  Serial.print("IP Address: ");
+  Serial.println(WiFi.softAPIP());
+  
+  // Setup Server Routes
+  server.on("/", HTTP_GET, handleRoot);
+  server.on("/api/data", HTTP_GET, handleApiData);
+  server.on("/api/ai", HTTP_GET, handleAIData);
+  server.on("/api/predictions", HTTP_GET, handlePredictions);
+  server.on("/api/driver", HTTP_GET, handleDriverData);
+  server.on("/engine", HTTP_POST, handleEngineControl);
+  server.on("/aiassist", HTTP_POST, handleAIAssist);
+  server.on("/adaptivecruise", HTTP_POST, handleAdaptiveCruise);
+  server.on("/reset", HTTP_GET, handleReset);
+  
+  server.begin();
+  Serial.println("HTTP server started");
+  
+  // Initialize WebSocket
+  webSocket.begin();
+  webSocket.onEvent(webSocketEvent);
+  
+  tripStartTime = millis();
+  tripCount = 0;
+  
+  Serial.println("System ready. Connect to WiFi: " + String(ssid));
+  Serial.println("AI Features: Active");
+}
+
+// ================= MAIN LOOP =================
+
+void loop() {
+  server.handleClient();
+  webSocket.loop();
+  
+  // Update simulation if active
+  if (simulationActive && vehicle.engineOn) {
+    updateSimulation();
+  }
+  
+  // Handle pedal controls
+  handlePedalControls();
+  
+  // Update indicators animation
+  updateIndicators();
+  
+  // Update night mode
+  updateNightMode();
+  
+  // Update warnings
+  updateWarnings();
+  
+  // AI Learning and Predictions
+  updateAILearning();
+  
+  // Driver Monitoring
+  updateDriverMonitoring();
+  
+  // Send WebSocket updates
+  static unsigned long lastWsUpdate = 0;
+  if (millis() - lastWsUpdate > 100) {
+    sendWebSocketData();
+    lastWsUpdate = millis();
+  }
+  
+  // Update health indicators
+  static unsigned long lastHealthUpdate = 0;
+  if (millis() - lastHealthUpdate > 5000) {
+    updateHealthIndicators();
+    updatePredictiveMaintenance();
+    lastHealthUpdate = millis();
+  }
+}
+
+// ================= AI FUNCTIONS =================
+
+void updateAILearning() {
+  unsigned long currentTime = millis();
+  
+  // Collect data every second
+  if (currentTime - lastLearningUpdate > 1000) {
+    // Store speed history
+    speedHistory[speedIndex] = vehicle.speed;
+    speedIndex = (speedIndex + 1) % 3600;
+    
+    // Store brake history
+    brakeHistory[brakeIndex] = vehicle.brakePressure;
+    brakeIndex = (brakeIndex + 1) % 3600;
+    
+    // Store acceleration history
+    accelHistory[accelIndex] = vehicle.acceleration;
+    accelIndex = (accelIndex + 1) % 3600;
+    
+    // Store fuel history every 10 seconds
+    if (currentTime % 10000 < 1000) {
+      fuelHistory[fuelIndex] = vehicle.fuelLevel;
+      fuelIndex = (fuelIndex + 1) % 360;
+    }
+    
+    // Run AI analysis every minute
+    if (currentTime % 60000 < 1000) {
+      analyzeDriverPattern();
+      predictFuelEfficiency();
+      detectAnomalies();
+      updateRiskAssessment();
+      aiModel.learningIterations++;
+      
+      // Increase model confidence over time
+      if (aiModel.modelConfidence < 0.95) {
+        aiModel.modelConfidence = min(0.95f, aiModel.modelConfidence + 0.001f);
+      }
+    }
+    
+    lastLearningUpdate = currentTime;
+  }
+}
+
+void analyzeDriverPattern() {
+  // Calculate hour of day (simulated)
+  int hour = (millis() / 3600000) % 24;
+  
+  // Update driver pattern for this hour based on recent behavior
+  float avgSpeed = 0;
+  int speedCount = 0;
+  
+  for (int i = 0; i < 60; i++) {  // Last minute average
+    int idx = (speedIndex - 60 + i + 3600) % 3600;
+    if (speedHistory[idx] > 0) {
+      avgSpeed += speedHistory[idx];
+      speedCount++;
+    }
+  }
+  
+  if (speedCount > 0) {
+    avgSpeed /= speedCount;
+    // Update pattern (weighted average)
+    aiModel.driverPattern[hour] = aiModel.driverPattern[hour] * 0.9f + avgSpeed * 0.1f;
+  }
+  
+  // Detect driving style changes
+  float harshBrakeRate = behavior.tripHarshBraking / max(1.0f, behavior.drivingTime);
+  float rapidAccelRate = behavior.tripRapidAccel / max(1.0f, behavior.drivingTime);
+  
+  // Update driver level based on performance
+  if (behavior.safetyScore > 95 && harshBrakeRate < 0.1 && rapidAccelRate < 0.1) {
+    if (driver.driverLevel == "Beginner") driver.driverLevel = "Intermediate";
+    else if (driver.driverLevel == "Intermediate") driver.driverLevel = "Expert";
+  }
+  
+  // Generate driving recommendations
+  if (harshBrakeRate > 0.5) {
+    aiModel.drivingRecommendation = "Maintain safer following distance to reduce harsh braking";
+  } else if (rapidAccelRate > 0.5) {
+    aiModel.drivingRecommendation = "Smooth acceleration improves fuel efficiency";
+  } else if (vehicle.speed > 120 && vehicle.speed < 180) {
+    aiModel.drivingRecommendation = "Consider reducing speed for better fuel economy";
+  } else if (behavior.fatigueLevel > 70) {
+    aiModel.drivingRecommendation = "Driver fatigue detected - Take a break soon";
+  } else {
+    aiModel.drivingRecommendation = "Driving pattern looks good - Keep it up!";
+  }
+}
+
+void predictFuelEfficiency() {
+  // Calculate fuel consumption rate
+  float fuelUsed = 0;
+  float distance = 0;
+  
+  for (int i = 0; i < 60; i++) {  // Last 10 minutes
+    int idx = (fuelIndex - 6 + i + 360) % 360;
+    if (i > 0) {
+      int prevIdx = (idx - 1 + 360) % 360;
+      if (fuelHistory[idx] < fuelHistory[prevIdx]) {
+        fuelUsed += fuelHistory[prevIdx] - fuelHistory[idx];
+      }
+    }
+  }
+  
+  // Get distance from speed history
+  for (int i = 0; i < 600; i++) {  // Last 10 minutes
+    int idx = (speedIndex - 600 + i + 3600) % 3600;
+    distance += speedHistory[idx] / 3600.0f;  // Convert km/h to km per second
+  }
+  
+  if (fuelUsed > 0 && distance > 0) {
+    aiModel.fuelEfficiency = distance / fuelUsed;  // km per liter
+  }
+  
+  // Predict remaining range
+  float remainingFuel = vehicle.fuelLevel;
+  float predictedRange = remainingFuel * aiModel.fuelEfficiency;
+  
+  // Update route efficiency predictions
+  for (int i = 0; i < 100; i++) {
+    aiModel.routeEfficiency[i] = aiModel.routeEfficiency[i] * 0.99f + 
+                                 (aiModel.fuelEfficiency / 20.0f) * 0.01f;
+  }
+}
+
+void detectAnomalies() {
+  float anomalySum = 0;
+  int anomalyCount = 0;
+  
+  // Check for unusual speed patterns
+  float avgSpeed = 0;
+  for (int i = 0; i < 60; i++) {
+    int idx = (speedIndex - 60 + i + 3600) % 3600;
+    avgSpeed += speedHistory[idx];
+  }
+  avgSpeed /= 60;
+  
+  if (vehicle.speed > avgSpeed * 2 && vehicle.speed > 80) {
+    anomalySum += 0.3;
+    anomalyCount++;
+  }
+  
+  // Check for unusual braking
+  float avgBrake = 0;
+  for (int i = 0; i < 60; i++) {
+    int idx = (brakeIndex - 60 + i + 3600) % 3600;
+    avgBrake += brakeHistory[idx];
+  }
+  avgBrake /= 60;
+  
+  if (vehicle.brakePressure > avgBrake * 3 && vehicle.brakePressure > 50) {
+    anomalySum += 0.4;
+    anomalyCount++;
+  }
+  
+  // Check for rapid temperature changes
+  static float lastTemp = vehicle.engineTemp;
+  float tempChange = abs(vehicle.engineTemp - lastTemp);
+  if (tempChange > 5) {
+    anomalySum += 0.3;
+    anomalyCount++;
+  }
+  lastTemp = vehicle.engineTemp;
+  
+  // Calculate final anomaly score (0-100)
+  if (anomalyCount > 0) {
+    aiModel.anomalyScore = (anomalySum / anomalyCount) * 100;
+  } else {
+    aiModel.anomalyScore = max(0.0f, aiModel.anomalyScore - 0.5f);
+  }
+}
+
+void updateRiskAssessment() {
+  float risk = 0;
+  
+  // Speed risk
+  if (vehicle.speed > 140) risk += 30;
+  else if (vehicle.speed > 120) risk += 20;
+  else if (vehicle.speed > 100) risk += 10;
+  
+  // Weather impact
+  risk += aiAssistant.weatherImpact * 10;
+  
+  // Driver fatigue
+  risk += behavior.fatigueLevel * 0.3;
+  
+  // Night driving
+  if (nightMode && behavior.drivingTime > 2) risk += 15;
+  
+  // Recent incidents
+  risk += behavior.tripHarshBraking * 5;
+  risk += behavior.tripRapidAccel * 3;
+  
+  // Maintenance issues
+  if (maintenance.brakeHealth < 50) risk += 20;
+  if (maintenance.tireHealth < 50) risk += 15;
+  
+  aiModel.riskLevel = min(100.0f, risk);
+}
+
+void updateDriverMonitoring() {
+  unsigned long currentTime = millis();
+  
+  // Check for driver fatigue every minute
+  if (currentTime - lastDistractionCheck > 60000) {
+    // Calculate fatigue based on driving time and patterns
+    if (behavior.drivingTime > 4) {
+      behavior.fatigueLevel = min(100, behavior.fatigueLevel + 10);
+    } else if (behavior.drivingTime > 2) {
+      behavior.fatigueLevel = min(100, behavior.fatigueLevel + 5);
+    } else {
+      behavior.fatigueLevel = max(0, behavior.fatigueLevel - 2);
+    }
+    
+    // Fatigue warning
+    if (behavior.fatigueLevel > 70) {
+      warnings.driverFatigue = true;
+      if (warnings.warningCount < 8) {
+        warnings.activeWarnings[warnings.warningCount++] = "Driver Fatigue Detected - Take a Break";
+      }
+    } else {
+      warnings.driverFatigue = false;
+    }
+    
+    // Calculate focus score
+    behavior.focusScore = max(0, 100 - behavior.fatigueLevel - behavior.distractionEvents * 2);
+    
+    lastDistractionCheck = currentTime;
+  }
+  
+  // Simulate lane departure detection
+  if (vehicle.speed > 60 && random(0, 1000) < 5) {  // 0.5% chance
+    behavior.laneDepartures++;
+    warnings.laneDeparture = true;
+    
+    if (aiAssistant.laneAssist) {
+      // AI corrects lane departure
+      delay(50);  // Simulate correction time
+    }
+  } else {
+    warnings.laneDeparture = false;
+  }
+  
+  // Update smoothness score
+  float accelVariance = 0;
+  for (int i = 0; i < 10; i++) {
+    int idx = (accelIndex - 10 + i + 3600) % 3600;
+    accelVariance += abs(accelHistory[idx]);
+  }
+  accelVariance /= 10;
+  
+  behavior.smoothnessScore = max(0.0f, 100.0f - accelVariance * 10);
+}
+
+void updatePredictiveMaintenance() {
+  // Predict component failures using AI
+  for (int i = 0; i < 10; i++) {
+    // Update component health based on usage
+    if (i == 0) predMaintenance.componentHealth[i] = maintenance.brakeHealth;
+    else if (i == 1) predMaintenance.componentHealth[i] = maintenance.engineHealth;
+    else if (i == 2) predMaintenance.componentHealth[i] = maintenance.batteryHealth;
+    else if (i == 3) predMaintenance.componentHealth[i] = maintenance.tireHealth;
+    else if (i == 4) predMaintenance.componentHealth[i] = maintenance.transmissionHealth;
+    else if (i == 5) predMaintenance.componentHealth[i] = maintenance.suspensionHealth;
+    else if (i == 6) predMaintenance.componentHealth[i] = maintenance.coolingSystemHealth;
+    else predMaintenance.componentHealth[i] = 100;
+    
+    // Calculate failure probability
+    predMaintenance.failureProbability[i] = 100.0f - predMaintenance.componentHealth[i];
+    
+    // Add wear factor based on driving style
+    if (behavior.drivingStyle == "Aggressive") {
+      predMaintenance.failureProbability[i] *= 1.3f;
+    } else if (behavior.drivingStyle == "Smooth" || behavior.drivingStyle == "Expert") {
+      predMaintenance.failureProbability[i] *= 0.9f;
+    }
+    
+    // Ensure failure probability stays within bounds
+    predMaintenance.failureProbability[i] = constrain(predMaintenance.failureProbability[i], 0.0f, 100.0f);
+    
+    // Estimate remaining lifetime
+    if (predMaintenance.failureProbability[i] > 0) {
+      float wearRate = predMaintenance.failureProbability[i] / 100.0f;
+      // Fix: Use proper type casting and ensure both values are float
+      int estimatedLife = (int)((100.0f / max(wearRate, 0.01f)) - maintenance.engineHours);
+      predMaintenance.estimatedLifetime[i] = max(estimatedLife, 0);
+    } else {
+      predMaintenance.estimatedLifetime[i] = 365; // Default lifetime
+    }
+  }
+  
+  // Check for urgent maintenance
+  predMaintenance.urgentMaintenance = false;
+  for (int i = 0; i < 10; i++) {
+    if (predMaintenance.failureProbability[i] > 80.0f) {
+      predMaintenance.urgentMaintenance = true;
+      if (warnings.warningCount < 8) {
+        warnings.maintenanceUrgent = true;
+        String component;
+        switch(i) {
+          case 0: component = "Brake"; break;
+          case 1: component = "Engine"; break;
+          case 2: component = "Battery"; break;
+          case 3: component = "Tire"; break;
+          case 4: component = "Transmission"; break;
+          case 5: component = "Suspension"; break;
+          case 6: component = "Cooling System"; break;
+          default: component = "Component";
+        }
+        String alert = "Urgent: " + component + " service required";
+        predMaintenance.maintenanceAlerts[i] = alert;
+        
+        // Add to active warnings
+        if (warnings.warningCount < 8) {
+          warnings.activeWarnings[warnings.warningCount++] = alert;
+        }
+      }
+      break;
+    }
+  }
+  
+  // Update confidence score based on data availability
+  predMaintenance.confidenceScore = min(95.0f, 70.0f + (aiModel.learningIterations * 0.5f));
+}
+
+// ================= PEDAL CONTROLS =================
+
+void handlePedalControls() {
+  unsigned long currentTime = millis();
+  
+  // Update pedals every 100ms
+  if (currentTime - lastPedalUpdate > 100) {
+    if (acceleratorPressed && vehicle.throttle < 100) {
+      vehicle.throttle = min(vehicle.throttle + 5.0f, 100.0f);
+      
+      // AI eco mode - limit acceleration
+      if (aiAssistant.ecoMode && vehicle.throttle > 70) {
+        vehicle.throttle = 70;
+      }
+    } else if (!acceleratorPressed && vehicle.throttle > 0) {
+      vehicle.throttle = max(vehicle.throttle - 10.0f, 0.0f);
+    }
+    
+    if (brakePressed && vehicle.brakePressure < 100) {
+      vehicle.brakePressure = min(vehicle.brakePressure + 10.0f, 100.0f);
+    } else if (!brakePressed && vehicle.brakePressure > 0) {
+      vehicle.brakePressure = max(vehicle.brakePressure - 20.0f, 0.0f);
+    }
+    
+    lastPedalUpdate = currentTime;
+  }
+}
+
+// ================= INDICATORS =================
+
+void updateIndicators() {
+  unsigned long currentTime = millis();
+  
+  // Blink indicators at 500ms interval
+  if (currentTime - lastIndicatorToggle > 500) {
+    indicatorState = !indicatorState;
+    lastIndicatorToggle = currentTime;
+  }
+}
+
+// ================= NIGHT MODE =================
+
+void updateNightMode() {
+  unsigned long currentTime = millis();
+  
+  // Check for night mode every 10 seconds
+  if (currentTime - lastNightCheck > 10000) {
+    // Simulate night mode based on time (0-23 hour simulation)
+    int simulatedHour = (millis() / 3600000) % 24; // Every hour in millis
+    nightMode = (simulatedHour >= 18 || simulatedHour <= 6);
+    
+    if (nightMode && vehicle.speed > 0) {
+      behavior.nightDrivingTime += 10.0 / 3600.0; // Add 10 seconds in hours
+      driver.nightDrivingCount++;
+    }
+    
+    lastNightCheck = currentTime;
+  }
+}
+
+// ================= WARNING SYSTEM =================
+
+void updateWarnings() {
+  // Clear previous warnings
+  warnings.warningCount = 0;
+  
+  // Check engine overheating
+  warnings.engineOverheat = (vehicle.engineTemp > 110.0);
+  if (warnings.engineOverheat && warnings.warningCount < 8) {
+    warnings.activeWarnings[warnings.warningCount++] = "Engine Overheating";
+  }
+  
+  // Check low fuel
+  warnings.lowFuel = (vehicle.fuelLevel < 15.0);
+  if (warnings.lowFuel && warnings.warningCount < 8) {
+    warnings.activeWarnings[warnings.warningCount++] = "Low Fuel";
+  }
+  
+  // Check low battery
+  warnings.lowBattery = (vehicle.batteryVoltage < 11.8);
+  if (warnings.lowBattery && warnings.warningCount < 8) {
+    warnings.activeWarnings[warnings.warningCount++] = "Low Battery";
+  }
+  
+  // Check seatbelt
+  warnings.seatbeltWarning = (!behavior.seatbeltOn && vehicle.speed > 5.0);
+  if (warnings.seatbeltWarning && warnings.warningCount < 8) {
+    warnings.activeWarnings[warnings.warningCount++] = "Seatbelt Not Fastened";
+  }
+  
+  // Check engine health
+  warnings.checkEngine = (maintenance.engineHealth < 40);
+  if (warnings.checkEngine && warnings.warningCount < 8) {
+    warnings.activeWarnings[warnings.warningCount++] = "Check Engine";
+  }
+  
+  // Check tire pressure (simulated)
+  warnings.tirePressure = (maintenance.tireHealth < 50);
+  if (warnings.tirePressure && warnings.warningCount < 8) {
+    warnings.activeWarnings[warnings.warningCount++] = "Low Tire Pressure";
+  }
+  
+  // Check brake health
+  if (maintenance.brakeHealth < 30 && warnings.warningCount < 8) {
+    warnings.activeWarnings[warnings.warningCount++] = "Brake System Warning";
+  }
+  
+  // Check parking brake while moving
+  if (vehicle.parkingBrake && vehicle.speed > 5.0 && warnings.warningCount < 8) {
+    warnings.activeWarnings[warnings.warningCount++] = "Parking Brake Engaged";
+  }
+  
+  // AI collision warning
+  if (aiAssistant.collisionWarning && vehicle.speed > 30) {
+    // Simulate forward collision detection
+    float stoppingDistance = (vehicle.speed / 10.0f) * (vehicle.speed / 10.0f);
+    if (stoppingDistance > aiAssistant.recommendedFollowingDist) {
+      warnings.collisionRisk = true;
+      if (warnings.warningCount < 8) {
+        warnings.activeWarnings[warnings.warningCount++] = "Collision Risk - Increase Following Distance";
+      }
+    } else {
+      warnings.collisionRisk = false;
+    }
+  }
+  
+  warnings.lastWarningUpdate = millis();
+}
+
+// ================= SIMULATION ENGINE =================
+
+void updateSimulation() {
+  unsigned long currentTime = millis();
+  float deltaTime = (currentTime - lastUpdate) / 1000.0f;
+  
+  if (lastUpdate == 0 || deltaTime <= 0) {
+    lastUpdate = currentTime;
+    return;
+  }
+  
+  // Calculate acceleration
+  float throttleAccel = vehicle.throttle * 0.15f;
+  float brakeDecel = vehicle.brakePressure * 0.25f;
+  
+  // AI adaptive cruise control
+  if (aiAssistant.adaptiveCruise && vehicle.speed > 20) {
+    // Maintain safe following distance
+    float targetSpeed = 80;  // Default cruise speed
+    if (vehicle.speed < targetSpeed - 5) {
+      throttleAccel = min(throttleAccel + 0.5f, 15.0f);
+    } else if (vehicle.speed > targetSpeed + 5) {
+      brakeDecel = min(brakeDecel + 0.5f, 10.0f);
+    }
+  }
+  
+  if (vehicle.parkingBrake) {
+    // Parking brake on - decelerate quickly
+    vehicle.speed *= 0.8f;
+    if (vehicle.speed < 1.0f) vehicle.speed = 0;
+    vehicle.acceleration = -5.0f;
+    vehicle.rpm = vehicle.engineOn ? 800 : 0;
+  } else {
+    // Calculate acceleration
+    float newAcceleration = throttleAccel - brakeDecel;
+    vehicle.acceleration = newAcceleration;
+    
+    // Update speed
+    float speedChange = vehicle.acceleration * deltaTime;
+    vehicle.speed = constrain(vehicle.speed + speedChange, 0.0f, 220.0f);
+    
+    // Update distance
+    totalDistance += (vehicle.speed * deltaTime) / 3600.0f;
+    
+    // Update max speed
+    if (vehicle.speed > behavior.maxSpeed) {
+      behavior.maxSpeed = vehicle.speed;
+    }
+  }
+  
+  // Update RPM
+  if (vehicle.speed > 0 && !vehicle.parkingBrake) {
+    vehicle.rpm = 800 + (vehicle.speed * 50) / (vehicle.gear * 0.7f);
+    vehicle.rpm = constrain(vehicle.rpm, 800, 7000);
+  } else {
+    vehicle.rpm = vehicle.engineOn ? 800 : 0;
+  }
+  
+  // Update engine temperature
+  if (vehicle.engineOn) {
+    float targetTemp = 90.0f + (vehicle.rpm * 0.001f);
+    vehicle.engineTemp = vehicle.engineTemp * 0.99f + targetTemp * 0.01f;
+    vehicle.engineTemp = constrain(vehicle.engineTemp, 85.0f, 120.0f);
+    
+    // Increase engine hours
+    maintenance.engineHours += deltaTime / 3600.0f;
+    behavior.drivingTime += deltaTime / 3600.0f;
+  }
+  
+  // Update battery voltage
+  vehicle.batteryVoltage = 12.4f + random(0, 20) / 100.0f;
+  
+  // Update fuel level
+  if (vehicle.engineOn && vehicle.speed > 0) {
+    float fuelConsumption = (vehicle.speed * 0.00002f) + (vehicle.throttle * 0.0001f);
+    
+    // AI eco mode reduces consumption
+    if (aiAssistant.ecoMode) {
+      fuelConsumption *= 0.85;
+    }
+    
+    vehicle.fuelLevel -= fuelConsumption;
+    if (vehicle.fuelLevel < 0) vehicle.fuelLevel = 0;
+  }
+  
+  // Update average speed
+  if (vehicle.speed > 0) {
+    behavior.avgSpeed = (behavior.avgSpeed * 0.99f) + (vehicle.speed * 0.01f);
+  }
+  
+  // Check for harsh events
+  checkDriverBehavior(deltaTime);
+  
+  // Update driving style
+  updateDrivingStyle();
+  
+  // Update behavior metrics
+  updateBehaviorMetrics();
+  
+  // Auto gear shifting
+  if (!vehicle.parkingBrake && vehicle.speed > 0) {
+    if (vehicle.speed > vehicle.gear * 30 && vehicle.gear < 6) {
+      vehicle.gear++;
+    } else if (vehicle.speed < (vehicle.gear - 1) * 25 && vehicle.gear > 1) {
+      vehicle.gear--;
+    }
+  }
+  
+  lastUpdate = currentTime;
+}
+
+void checkDriverBehavior(float deltaTime) {
+  if (deltaTime <= 0) return;
+  
+  float currentSpeed = vehicle.speed;
+  float acceleration = (currentSpeed - lastSpeed) / deltaTime;
+  
+  // Convert to m/s²
+  float accelerationMS = acceleration * (1000.0f / 3600.0f);
+  
+  // Update averages
+  if (accelerationMS > 0) {
+    behavior.avgAcceleration = (behavior.avgAcceleration * 0.9f) + (accelerationMS * 0.1f);
+  } else {
+    behavior.avgDeceleration = (behavior.avgDeceleration * 0.9f) + (fabs(accelerationMS) * 0.1f);
+  }
+  
+  // Harsh braking detection
+  if (accelerationMS < -5.0f && vehicle.brakePressure > 50) {
+    if (millis() - lastHarshBrake > 1000) {
+      behavior.harshBrakingEvents++;
+      behavior.tripHarshBraking++;
+      behavior.safetyScore = max(0.0f, behavior.safetyScore - 2.0f);
+      behavior.reactionTime = (behavior.reactionTime * 0.9f) + (deltaTime * 0.1f);
+      maintenance.brakeHealth -= 1;
+      maintenance.brakeHealth = max(0, maintenance.brakeHealth);
+      lastHarshBrake = millis();
+    }
+  }
+  
+  // Rapid acceleration detection
+  if (accelerationMS > 3.5f && vehicle.throttle > 60) {
+    if (millis() - lastRapidAccel > 1000) {
+      behavior.rapidAccelEvents++;
+      behavior.tripRapidAccel++;
+      behavior.safetyScore = max(0.0f, behavior.safetyScore - 1.5f);
+      maintenance.engineHealth -= 1;
+      maintenance.engineHealth = max(0, maintenance.engineHealth);
+      lastRapidAccel = millis();
+    }
+  }
+  
+  // Speed limit warning (simulated)
+  if (currentSpeed > 120.0f && !vehicle.parkingBrake) {
+    static unsigned long lastSpeedWarning = 0;
+    if (millis() - lastSpeedWarning > 5000) {
+      behavior.safetyScore = max(0.0f, behavior.safetyScore - 1.0f);
+      behavior.distractionEvents++;
+      lastSpeedWarning = millis();
+    }
+  }
+  
+  // Update following distance (simulated)
+  if (currentSpeed > 10) {
+    behavior.followingDistance = (currentSpeed / 3.6f) * 2.0f;  // 2 seconds rule
+  }
+  
+  lastSpeed = currentSpeed;
+}
+
+void updateDrivingStyle() {
+  float score = behavior.safetyScore;
+  float smoothness = behavior.smoothnessScore;
+  
+  // Combine safety and smoothness for style determination
+  float combinedScore = (score * 0.7f) + (smoothness * 0.3f);
+  
+  if (combinedScore >= 95) behavior.drivingStyle = "Expert";
+  else if (combinedScore >= 85) behavior.drivingStyle = "Smooth";
+  else if (combinedScore >= 70) behavior.drivingStyle = "Moderate";
+  else if (combinedScore >= 50) behavior.drivingStyle = "Needs Improvement";
+  else behavior.drivingStyle = "Aggressive";
+  
+  // Update driver level based on style
+  if (behavior.drivingStyle == "Expert" && driver.driverLevel != "Expert") {
+    driver.driverLevel = "Expert";
+    driver.experienceScore = min(100.0f, driver.experienceScore + 5);
+  }
+}
+
+void updateBehaviorMetrics() {
+  // Update overall behavior metrics
+  behavior.harshBrakingEvents = max(behavior.harshBrakingEvents, behavior.tripHarshBraking);
+  behavior.rapidAccelEvents = max(behavior.rapidAccelEvents, behavior.tripRapidAccel);
+  
+  // Gradually recover safety score if no recent events
+  static unsigned long lastBehaviorCheck = 0;
+  if (millis() - lastBehaviorCheck > 10000) {
+    if (behavior.safetyScore < 100.0f) {
+      behavior.safetyScore = min(100.0f, behavior.safetyScore + 0.5f);
+    }
+    lastBehaviorCheck = millis();
+  }
+}
+
+// ================= HEALTH INDICATORS =================
+
+void updateHealthIndicators() {
+  // Update health values from maintenance data
+  healthIndicators[0].value = maintenance.brakeHealth;
+  healthIndicators[1].value = maintenance.engineHealth;
+  healthIndicators[2].value = maintenance.batteryHealth;
+  healthIndicators[3].value = maintenance.tireHealth;
+  healthIndicators[4].value = maintenance.transmissionHealth;
+  healthIndicators[5].value = maintenance.suspensionHealth;
+  
+  // Calculate trends
+  static int previousValues[6] = {100, 100, 95, 92, 100, 95};
+  for (int i = 0; i < 6; i++) {
+    healthIndicators[i].trend = healthIndicators[i].value - previousValues[i];
+    previousValues[i] = healthIndicators[i].value;
+  }
+  
+  // Update status and color for each indicator
+  for (int i = 0; i < 6; i++) {
+    if (healthIndicators[i].value >= 70) {
+      healthIndicators[i].status = "Good";
+      healthIndicators[i].color = "#10b981";
+    } else if (healthIndicators[i].value >= 40) {
+      healthIndicators[i].status = "Warning";
+      healthIndicators[i].color = "#f59e0b";
+    } else {
+      healthIndicators[i].status = "Critical";
+      healthIndicators[i].color = "#ef4444";
+    }
+    
+    // Update predicted lifetime
+    if (i < 10) {
+      healthIndicators[i].predictedLifetime = predMaintenance.estimatedLifetime[i];
+    }
+  }
+  
+  // Simulate gradual wear
+  if (vehicle.speed > 0) {
+    // Random wear - ensure we don't go below 0 - FIXED: Cast to int
+    maintenance.tireHealth = max(0, (int)(maintenance.tireHealth - random(0, 2)));
+    maintenance.suspensionHealth = max(0, (int)(maintenance.suspensionHealth - random(0, 1)));
+    
+    if (vehicle.engineOn && random(0, 100) < 30) {
+      maintenance.oilLife = max(0, (int)(maintenance.oilLife - 1));
+      maintenance.transmissionHealth = max(0, (int)(maintenance.transmissionHealth - random(0, 1)));
+    }
+  }
+  
+  if (vehicle.engineOn) {
+    // Random battery wear - keep above 50 - FIXED: Cast to int
+    maintenance.batteryHealth = max(50, (int)(maintenance.batteryHealth - random(0, 2)));
+    
+    // Filter degradation
+    if (random(0, 100) < 10) {
+      maintenance.airFilter = max(0, (int)(maintenance.airFilter - 1));
+      maintenance.cabinFilter = max(0, (int)(maintenance.cabinFilter - 1));
+    }
+    
+    // Cooling system wear - FIXED: Cast to int
+    if (vehicle.engineTemp > 100) {
+      maintenance.coolingSystemHealth = max(0, (int)(maintenance.coolingSystemHealth - random(1, 3)));
+    }
+  }
+  
+  // Update service status
+  if (maintenance.engineHours > 100 || maintenance.oilLife < 20 || 
+      maintenance.brakeHealth < 40 || maintenance.tireHealth < 40 ||
+      maintenance.transmissionHealth < 40 || maintenance.coolingSystemHealth < 40) {
+    maintenance.needsService = true;
+    maintenance.serviceDueDays = 0;
+  } else {
+    maintenance.needsService = false;
+    maintenance.serviceDueDays = max(0, 45 - (int)maintenance.engineHours / 10);
+  }
+}
+
+// ================= WEB SOCKET HANDLING =================
+
+void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length) {
+  switch(type) {
+    case WStype_DISCONNECTED:
+      Serial.printf("[%u] Disconnected!\n", num);
+      break;
+    case WStype_CONNECTED:
+      {
+        IPAddress ip = webSocket.remoteIP(num);
+        Serial.printf("[%u] Connected from %d.%d.%d.%d\n", num, ip[0], ip[1], ip[2], ip[3]);
+        webSocket.sendTXT(num, "{\"type\":\"connected\",\"message\":\"Connected to AI-Powered Vehicle Cockpit\"}");
+      }
+      break;
+    case WStype_TEXT:
+      handleWebSocketMessage(num, (char*)payload);
+      break;
+  }
+}
+
+void handleWebSocketMessage(uint8_t num, char* payload) {
+  JsonDocument doc;
+  DeserializationError error = deserializeJson(doc, payload);
+  
+  if (error) {
+    Serial.print("JSON error: ");
+    Serial.println(error.c_str());
+    return;
+  }
+  
+  // Handle accelerator pedal
+  if (doc["action"] == "accelerator") {
+    acceleratorPressed = (doc["state"] == "press");
+  }
+  
+  // Handle brake pedal
+  if (doc["action"] == "brake") {
+    brakePressed = (doc["state"] == "press");
+  }
+  
+  // Handle engine control
+  if (!doc["engine"].isNull()) {
+    vehicle.engineOn = doc["engine"];
+    if (vehicle.engineOn && !simulationActive) {
+      simulationActive = true;
+      tripCount++;
+      driver.totalTrips++;
+    }
+  }
+  
+  // Handle parking brake
+  if (!doc["parkingBrake"].isNull()) {
+    vehicle.parkingBrake = doc["parkingBrake"];
+  }
+  
+  // Handle headlights
+  if (!doc["headlights"].isNull()) {
+    vehicle.headlights = doc["headlights"];
+  }
+  
+  // Handle indicators
+  if (!doc["leftIndicator"].isNull()) {
+    vehicle.leftIndicator = doc["leftIndicator"];
+    if (vehicle.leftIndicator) vehicle.hazardLights = false;
+  }
+  
+  if (!doc["rightIndicator"].isNull()) {
+    vehicle.rightIndicator = doc["rightIndicator"];
+    if (vehicle.rightIndicator) vehicle.hazardLights = false;
+  }
+  
+  if (!doc["hazardLights"].isNull()) {
+    vehicle.hazardLights = doc["hazardLights"];
+    if (vehicle.hazardLights) {
+      vehicle.leftIndicator = true;
+      vehicle.rightIndicator = true;
+    }
+  }
+  
+  // Handle gear shift
+  if (!doc["gear"].isNull()) {
+    int gear = doc["gear"];
+    if (gear >= 0 && gear <= 6) {
+      vehicle.gear = gear;
+    }
+  }
+  
+  // Handle doors
+  if (!doc["doorsLocked"].isNull()) {
+    vehicle.doorsLocked = doc["doorsLocked"];
+  }
+  
+  // Handle seatbelt
+  if (!doc["seatbelt"].isNull()) {
+    behavior.seatbeltOn = doc["seatbelt"];
+  }
+  
+  // Handle AI Assistant settings
+  if (!doc["aiAssist"].isNull()) {
+    aiModel.aiAssistActive = doc["aiAssist"];
+  }
+  
+  if (!doc["adaptiveCruise"].isNull()) {
+    aiAssistant.adaptiveCruise = doc["adaptiveCruise"];
+  }
+  
+  if (!doc["ecoMode"].isNull()) {
+    aiAssistant.ecoMode = doc["ecoMode"];
+    if (aiAssistant.ecoMode) aiAssistant.sportMode = false;
+  }
+  
+  if (!doc["sportMode"].isNull()) {
+    aiAssistant.sportMode = doc["sportMode"];
+    if (aiAssistant.sportMode) aiAssistant.ecoMode = false;
+  }
+  
+  if (!doc["laneAssist"].isNull()) {
+    aiAssistant.laneAssist = doc["laneAssist"];
+  }
+  
+  // Handle emergency stop
+  if (!doc["emergencyStop"].isNull() && doc["emergencyStop"]) {
+    vehicle.throttle = 0;
+    vehicle.brakePressure = 100;
+    vehicle.parkingBrake = true;
+    acceleratorPressed = false;
+    brakePressed = false;
+  }
+  
+  // Handle reset
+  if (!doc["reset"].isNull() && doc["reset"]) {
+    behavior.tripHarshBraking = 0;
+    behavior.tripRapidAccel = 0;
+    behavior.safetyScore = 100.0f;
+    behavior.avgSpeed = 0;
+    behavior.maxSpeed = 0;
+    behavior.avgAcceleration = 0;
+    behavior.avgDeceleration = 0;
+    behavior.smoothnessScore = 100;
+    behavior.fatigueLevel = 0;
+    behavior.focusScore = 100;
+    behavior.distractionEvents = 0;
+    behavior.laneDepartures = 0;
+    totalDistance = 0;
+    tripStartTime = millis();
+    
+    // Reset maintenance
+    maintenance.brakeHealth = 100;
+    maintenance.engineHealth = 100;
+    maintenance.batteryHealth = 95;
+    maintenance.tireHealth = 92;
+    maintenance.transmissionHealth = 100;
+    maintenance.suspensionHealth = 95;
+    maintenance.coolingSystemHealth = 98;
+    maintenance.engineHours = 0;
+    maintenance.serviceDueDays = 45;
+    maintenance.needsService = false;
+    maintenance.oilLife = 100;
+    maintenance.airFilter = 85;
+    maintenance.cabinFilter = 80;
+    
+    // Clear warnings
+    warnings.warningCount = 0;
+    
+    updateHealthIndicators();
+  }
+}
+
+void sendWebSocketData() {
+  JsonDocument doc;
+  
+  // Title Card Data
+  doc["systemName"] = "AI-Powered Vehicle Cockpit";
+  doc["version"] = "v3.0";
+  doc["status"] = simulationActive ? "AI Simulation Active" : "Ready";
+  doc["nightMode"] = nightMode;
+  doc["aiConfidence"] = aiModel.modelConfidence;
+  doc["aiLearning"] = aiModel.learningIterations;
+  
+  // Vehicle Data
+  doc["speed"] = vehicle.speed;
+  doc["rpm"] = vehicle.rpm;
+  doc["throttle"] = vehicle.throttle;
+  doc["brakePressure"] = vehicle.brakePressure;
+  doc["engineTemp"] = vehicle.engineTemp;
+  doc["batteryVoltage"] = vehicle.batteryVoltage;
+  doc["fuelLevel"] = vehicle.fuelLevel;
+  doc["acceleration"] = vehicle.acceleration;
+  doc["gear"] = vehicle.gear;
+  doc["parkingBrake"] = vehicle.parkingBrake;
+  doc["engineOn"] = vehicle.engineOn;
+  doc["headlights"] = vehicle.headlights;
+  doc["simulationActive"] = simulationActive;
+  
+  // Indicators
+  doc["leftIndicator"] = vehicle.leftIndicator && indicatorState;
+  doc["rightIndicator"] = vehicle.rightIndicator && indicatorState;
+  doc["hazardLights"] = vehicle.hazardLights && indicatorState;
+  doc["doorsLocked"] = vehicle.doorsLocked;
+  
+  // Behavior Data
+  doc["harshBraking"] = behavior.tripHarshBraking;
+  doc["rapidAcceleration"] = behavior.tripRapidAccel;
+  doc["safetyScore"] = behavior.safetyScore;
+  doc["drivingStyle"] = behavior.drivingStyle;
+  doc["avgSpeed"] = behavior.avgSpeed;
+  doc["maxSpeed"] = behavior.maxSpeed;
+  doc["avgAcceleration"] = behavior.avgAcceleration;
+  doc["avgDeceleration"] = behavior.avgDeceleration;
+  doc["seatbeltOn"] = behavior.seatbeltOn;
+  doc["drivingTime"] = String(behavior.drivingTime, 2);
+  doc["nightDrivingTime"] = String(behavior.nightDrivingTime, 2);
+  doc["smoothnessScore"] = behavior.smoothnessScore;
+  doc["fatigueLevel"] = behavior.fatigueLevel;
+  doc["focusScore"] = behavior.focusScore;
+  doc["laneDepartures"] = behavior.laneDepartures;
+  doc["followingDistance"] = behavior.followingDistance;
+  doc["reactionTime"] = behavior.reactionTime;
+  
+  // AI Data
+  doc["aiRecommendation"] = aiModel.drivingRecommendation;
+  doc["riskLevel"] = aiModel.riskLevel;
+  doc["anomalyScore"] = aiModel.anomalyScore;
+  doc["fuelEfficiency"] = aiModel.fuelEfficiency;
+  doc["aiAssistActive"] = aiModel.aiAssistActive;
+  doc["adaptiveCruise"] = aiAssistant.adaptiveCruise;
+  doc["laneAssist"] = aiAssistant.laneAssist;
+  doc["collisionWarning"] = aiAssistant.collisionWarning;
+  doc["driverMonitoring"] = aiAssistant.driverMonitoring;
+  doc["ecoMode"] = aiAssistant.ecoMode;
+  doc["sportMode"] = aiAssistant.sportMode;
+  
+  // Driver Profile
+  doc["driverLevel"] = driver.driverLevel;
+  doc["driverExperience"] = driver.experienceScore;
+  doc["totalTrips"] = driver.totalTrips;
+  doc["safetyRating"] = driver.safetyRating;
+  
+  // Health Indicators
+  JsonArray healthArray = doc["healthIndicators"].to<JsonArray>();
+  for (int i = 0; i < 6; i++) {
+    JsonObject health = healthArray.add<JsonObject>();
+    health["id"] = healthIndicators[i].id;
+    health["name"] = healthIndicators[i].name;
+    health["icon"] = healthIndicators[i].icon;
+    health["value"] = healthIndicators[i].value;
+    health["status"] = healthIndicators[i].status;
+    health["color"] = healthIndicators[i].color;
+    health["trend"] = healthIndicators[i].trend;
+    health["lifetime"] = healthIndicators[i].predictedLifetime;
+  }
+  
+  // Additional Maintenance
+  doc["oilLife"] = maintenance.oilLife;
+  doc["airFilter"] = maintenance.airFilter;
+  doc["cabinFilter"] = maintenance.cabinFilter;
+  doc["transmissionHealth"] = maintenance.transmissionHealth;
+  doc["suspensionHealth"] = maintenance.suspensionHealth;
+  doc["coolingHealth"] = maintenance.coolingSystemHealth;
+  doc["needsService"] = maintenance.needsService;
+  doc["serviceDueDays"] = maintenance.serviceDueDays;
+  
+  // Predictive Maintenance
+  JsonArray predArray = doc["predictions"].to<JsonArray>();
+  for (int i = 0; i < 5; i++) {
+    if (predMaintenance.failureProbability[i] > 50) {
+      JsonObject pred = predArray.add<JsonObject>();
+      pred["component"] = i;
+      pred["probability"] = predMaintenance.failureProbability[i];
+      pred["lifetime"] = predMaintenance.estimatedLifetime[i];
+      pred["alert"] = predMaintenance.maintenanceAlerts[i];
+    }
+  }
+  
+  // Warnings
+  JsonArray warningArray = doc["warnings"].to<JsonArray>();
+  for (int i = 0; i < warnings.warningCount; i++) {
+    warningArray.add(warnings.activeWarnings[i]);
+  }
+  doc["warningCount"] = warnings.warningCount;
+  doc["engineOverheat"] = warnings.engineOverheat;
+  doc["lowFuel"] = warnings.lowFuel;
+  doc["lowBattery"] = warnings.lowBattery;
+  doc["checkEngine"] = warnings.checkEngine;
+  doc["seatbeltWarning"] = warnings.seatbeltWarning;
+  doc["collisionRisk"] = warnings.collisionRisk;
+  doc["laneDeparture"] = warnings.laneDeparture;
+  doc["driverFatigue"] = warnings.driverFatigue;
+  doc["maintenanceUrgent"] = warnings.maintenanceUrgent;
+  
+  // Trip Information
+  unsigned long tripTime = (millis() - tripStartTime) / 1000;
+  int minutes = tripTime / 60;
+  int seconds = tripTime % 60;
+  char tripTimeStr[10];
+  sprintf(tripTimeStr, "%02d:%02d", minutes, seconds);
+  doc["tripTime"] = tripTimeStr;
+  doc["tripDistance"] = String(totalDistance, 2);
+  
+  String jsonString;
+  serializeJson(doc, jsonString);
+  webSocket.broadcastTXT(jsonString);
+}
+
+// ================= HTTP HANDLERS =================
+
+void handleReset() {
+  behavior.tripHarshBraking = 0;
+  behavior.tripRapidAccel = 0;
+  behavior.safetyScore = 100.0f;
+  behavior.avgSpeed = 0;
+  behavior.maxSpeed = 0;
+  behavior.avgAcceleration = 0;
+  behavior.avgDeceleration = 0;
+  behavior.seatbeltOn = false;
+  behavior.smoothnessScore = 100;
+  behavior.fatigueLevel = 0;
+  behavior.focusScore = 100;
+  behavior.distractionEvents = 0;
+  behavior.laneDepartures = 0;
+  totalDistance = 0;
+  tripStartTime = millis();
+  
+  // Reset maintenance
+  maintenance.brakeHealth = 100;
+  maintenance.engineHealth = 100;
+  maintenance.batteryHealth = 95;
+  maintenance.tireHealth = 92;
+  maintenance.transmissionHealth = 100;
+  maintenance.suspensionHealth = 95;
+  maintenance.coolingSystemHealth = 98;
+  maintenance.engineHours = 0;
+  maintenance.serviceDueDays = 45;
+  maintenance.needsService = false;
+  maintenance.oilLife = 100;
+  maintenance.airFilter = 85;
+  maintenance.cabinFilter = 80;
+  
+  // Clear warnings
+  warnings.warningCount = 0;
+  
+  updateHealthIndicators();
+  
+  server.sendHeader("Location", "/");
+  server.send(303);
+}
+
+void handleEngineControl() {
+  if (server.hasArg("state")) {
+    vehicle.engineOn = (server.arg("state") == "on");
+    if (vehicle.engineOn && !simulationActive) {
+      simulationActive = true;
+      tripCount++;
+      driver.totalTrips++;
+    }
+    Serial.println("Engine: " + String(vehicle.engineOn ? "ON" : "OFF"));
+  }
+  server.send(200, "application/json", "{\"status\":\"ok\"}");
+}
+
+void handleAIAssist() {
+  if (server.hasArg("state")) {
+    aiModel.aiAssistActive = (server.arg("state") == "on");
+    Serial.println("AI Assist: " + String(aiModel.aiAssistActive ? "ON" : "OFF"));
+  }
+  server.send(200, "application/json", "{\"status\":\"ok\"}");
+}
+
+void handleAdaptiveCruise() {
+  if (server.hasArg("state")) {
+    aiAssistant.adaptiveCruise = (server.arg("state") == "on");
+    Serial.println("Adaptive Cruise: " + String(aiAssistant.adaptiveCruise ? "ON" : "OFF"));
+  }
+  server.send(200, "application/json", "{\"status\":\"ok\"}");
+}
+
+void handleApiData() {
+  JsonDocument doc;
+  doc["speed"] = vehicle.speed;
+  doc["rpm"] = vehicle.rpm;
+  doc["throttle"] = vehicle.throttle;
+  doc["brakePressure"] = vehicle.brakePressure;
+  doc["engineTemp"] = vehicle.engineTemp;
+  doc["engineOn"] = vehicle.engineOn;
+  doc["parkingBrake"] = vehicle.parkingBrake;
+  
+  String jsonString;
+  serializeJson(doc, jsonString);
+  server.send(200, "application/json", jsonString);
+}
+
+void handleAIData() {
+  JsonDocument doc;
+  doc["aiAssistActive"] = aiModel.aiAssistActive;
+  doc["recommendation"] = aiModel.drivingRecommendation;
+  doc["riskLevel"] = aiModel.riskLevel;
+  doc["anomalyScore"] = aiModel.anomalyScore;
+  doc["fuelEfficiency"] = aiModel.fuelEfficiency;
+  doc["modelConfidence"] = aiModel.modelConfidence;
+  doc["learningIterations"] = aiModel.learningIterations;
+  doc["adaptiveCruise"] = aiAssistant.adaptiveCruise;
+  doc["laneAssist"] = aiAssistant.laneAssist;
+  doc["ecoMode"] = aiAssistant.ecoMode;
+  doc["sportMode"] = aiAssistant.sportMode;
+  
+  String jsonString;
+  serializeJson(doc, jsonString);
+  server.send(200, "application/json", jsonString);
+}
+
+void handlePredictions() {
+  JsonDocument doc;
+  doc["urgentMaintenance"] = predMaintenance.urgentMaintenance;
+  doc["confidenceScore"] = predMaintenance.confidenceScore;
+  
+  JsonArray components = doc["components"].to<JsonArray>();
+  for (int i = 0; i < 5; i++) {
+    JsonObject comp = components.add<JsonObject>();
+    comp["health"] = predMaintenance.componentHealth[i];
+    comp["failureProb"] = predMaintenance.failureProbability[i];
+    comp["lifetime"] = predMaintenance.estimatedLifetime[i];
+    comp["alert"] = predMaintenance.maintenanceAlerts[i];
+  }
+  
+  String jsonString;
+  serializeJson(doc, jsonString);
+  server.send(200, "application/json", jsonString);
+}
+
+void handleDriverData() {
+  JsonDocument doc;
+  doc["driverName"] = driver.driverName;
+  doc["driverLevel"] = driver.driverLevel;
+  doc["experienceScore"] = driver.experienceScore;
+  doc["totalTrips"] = driver.totalTrips;
+  doc["avgReactionTime"] = driver.avgReactionTime;
+  doc["safetyRating"] = driver.safetyRating;
+  
+  JsonArray skills = doc["skills"].to<JsonArray>();
+  for (int i = 0; i < 5; i++) {
+    skills.add(driver.skillProgress[i]);
+  }
+  
+  String jsonString;
+  serializeJson(doc, jsonString);
+  server.send(200, "application/json", jsonString);
+}
+
+// ================= HTML PAGE WITH AI ENHANCEMENTS =================
+
+void handleRoot() {
+  String html = R"rawliteral(
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-Powered Vehicle Cockpit</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --primary: #3b82f6;
+            --primary-glow: rgba(59, 130, 246, 0.4);
+            --secondary: #8b5cf6;
+            --ai: #a855f7;
+            --ai-glow: rgba(168, 85, 247, 0.4);
+            --danger: #ef4444;
+            --danger-glow: rgba(239, 68, 68, 0.4);
+            --warning: #f59e0b;
+            --warning-glow: rgba(245, 158, 11, 0.4);
+            --success: #10b981;
+            --success-glow: rgba(16, 185, 129, 0.4);
+            --dark: #0f172a;
+            --darker: #020617;
+            --light: #f8fafc;
+            --gray: #64748b;
+            --panel: rgba(15, 23, 42, 0.95);
+            --glass: rgba(255, 255, 255, 0.05);
+            --glass-border: rgba(255, 255, 255, 0.1);
+        }
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            background: linear-gradient(135deg, var(--darker), #1e293b);
+            color: var(--light);
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        
+        .title-card {
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(168, 85, 247, 0.1));
+            border-bottom: 2px solid var(--ai);
+            padding: 15px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .title-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(168, 85, 247, 0.2), transparent);
+            animation: shimmer 3s infinite;
+        }
+        
+        @keyframes shimmer {
+            0% { left: -100%; }
+            100% { left: 100%; }
+        }
+        
+        .title-content h1 {
+            font-size: 1.8rem;
+            font-weight: 800;
+            background: linear-gradient(90deg, var(--primary), var(--ai));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 5px;
+        }
+        
+        .title-content p {
+            color: var(--gray);
+            font-size: 0.9rem;
+        }
+        
+        .status-badge {
+            background: var(--success);
+            color: white;
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        
+        .ai-badge {
+            background: var(--ai);
+            margin-left: 10px;
+            animation: none;
+        }
+        
+        .dashboard-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+        }
+        
+        .main-panel {
+            background: var(--panel);
+            border-radius: 20px;
+            padding: 30px;
+            border: 1px solid var(--glass-border);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(10px);
+        }
+        
+        .ai-recommendation {
+            background: linear-gradient(135deg, rgba(168, 85, 247, 0.1), rgba(59, 130, 246, 0.1));
+            border: 1px solid rgba(168, 85, 247, 0.3);
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            animation: ai-glow 2s infinite;
+        }
+        
+        @keyframes ai-glow {
+            0%, 100% { box-shadow: 0 0 10px rgba(168, 85, 247, 0.3); }
+            50% { box-shadow: 0 0 20px rgba(168, 85, 247, 0.6); }
+        }
+        
+        .ai-icon {
+            font-size: 2rem;
+            color: var(--ai);
+        }
+        
+        .ai-content {
+            flex: 1;
+        }
+        
+        .ai-title {
+            color: var(--ai);
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 5px;
+        }
+        
+        .ai-message {
+            font-size: 1.1rem;
+            font-weight: 500;
+        }
+        
+        .ai-confidence {
+            font-size: 0.8rem;
+            color: var(--gray);
+            margin-top: 5px;
+        }
+        
+        .digital-speedometer {
+            text-align: center;
+            margin: 20px 0 40px;
+            position: relative;
+        }
+        
+        .speed-display {
+            font-size: 8rem;
+            font-weight: 900;
+            color: var(--primary);
+            text-shadow: 0 0 30px var(--primary-glow);
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+            font-family: 'Courier New', monospace;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 20px;
+            border-radius: 20px;
+            border: 2px solid var(--glass-border);
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .speed-display::after {
+            content: '';
+            position: absolute;
+            top: -2px;
+            left: -2px;
+            right: -2px;
+            bottom: -2px;
+            background: linear-gradient(45deg, 
+                transparent, var(--primary-glow), transparent);
+            z-index: -1;
+            animation: border-glow 3s infinite;
+        }
+        
+        @keyframes border-glow {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 0.8; }
+        }
+        
+        .speed-unit {
+            font-size: 2rem;
+            color: var(--gray);
+            margin-left: 10px;
+            font-weight: 300;
+        }
+        
+        .speed-gauge {
+            display: flex;
+            justify-content: center;
+            gap: 5px;
+            margin-top: 20px;
+        }
+        
+        .gauge-segment {
+            width: 8px;
+            height: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            transition: all 0.3s;
+        }
+        
+        .gauge-segment.active {
+            background: var(--primary);
+            box-shadow: 0 0 10px var(--primary);
+        }
+        
+        .gauge-segment.warning {
+            background: var(--warning);
+            box-shadow: 0 0 10px var(--warning);
+        }
+        
+        .gauge-segment.danger {
+            background: var(--danger);
+            box-shadow: 0 0 10px var(--danger);
+        }
+        
+        .gauges-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 15px;
+            margin: 30px 0;
+        }
+        
+        .gauge {
+            background: var(--glass);
+            border-radius: 15px;
+            padding: 20px;
+            text-align: center;
+            border: 1px solid var(--glass-border);
+            transition: all 0.3s;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .gauge:hover {
+            transform: translateY(-5px);
+            border-color: var(--primary);
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
+        }
+        
+        .gauge-value {
+            font-size: 2.2rem;
+            font-weight: 800;
+            margin: 10px 0;
+            font-family: 'Courier New', monospace;
+        }
+        
+        .gauge-label {
+            color: var(--gray);
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .gauge-icon {
+            font-size: 1.5rem;
+            margin-bottom: 10px;
+            color: var(--primary);
+        }
+        
+        .risk-indicator {
+            background: var(--glass);
+            border-radius: 10px;
+            padding: 15px;
+            margin: 20px 0;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        .risk-level {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            font-weight: bold;
+            background: rgba(239, 68, 68, 0.2);
+            border: 2px solid var(--danger);
+            color: var(--danger);
+        }
+        
+        .risk-details {
+            flex: 1;
+        }
+        
+        .risk-bar {
+            width: 100%;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 8px 0;
+        }
+        
+        .risk-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--success), var(--warning), var(--danger));
+            border-radius: 4px;
+            transition: width 0.5s;
+        }
+        
+        .pedal-controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 30px;
+        }
+        
+        .pedal-card {
+            background: linear-gradient(135deg, rgba(0,0,0,0.3), rgba(0,0,0,0.5));
+            border-radius: 15px;
+            padding: 20px;
+            text-align: center;
+            border: 2px solid var(--glass-border);
+            transition: all 0.3s;
+        }
+        
+        .pedal-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+        }
+        
+        .accelerator-card {
+            border-color: rgba(16, 185, 129, 0.3);
+        }
+        
+        .accelerator-card:hover {
+            border-color: var(--success);
+            box-shadow: 0 10px 20px rgba(16, 185, 129, 0.2);
+        }
+        
+        .brake-card {
+            border-color: rgba(239, 68, 68, 0.3);
+        }
+        
+        .brake-card:hover {
+            border-color: var(--danger);
+            box-shadow: 0 10px 20px rgba(239, 68, 68, 0.2);
+        }
+        
+        .pedal {
+            width: 100px;
+            height: 150px;
+            margin: 15px auto;
+            cursor: pointer;
+            user-select: none;
+            transition: all 0.1s;
+            position: relative;
+            border-radius: 8px 8px 40px 40px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+        
+        .accelerator-pedal {
+            background: linear-gradient(to top, #064e3b, var(--success));
+        }
+        
+        .brake-pedal {
+            background: linear-gradient(to top, #7f1d1d, var(--danger));
+        }
+        
+        .pedal::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 100%;
+            background: linear-gradient(to bottom, 
+                rgba(255, 255, 255, 0.1), 
+                rgba(255, 255, 255, 0));
+            pointer-events: none;
+        }
+        
+        .pedal.pressed {
+            transform: translateY(15px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        
+        .pedal-label {
+            position: absolute;
+            bottom: 10px;
+            left: 0;
+            right: 0;
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 0.7rem;
+        }
+        
+        .pedal-value {
+            font-size: 2.2rem;
+            font-weight: bold;
+            margin: 15px 0;
+            font-family: 'Courier New', monospace;
+        }
+        
+        .accelerator-value {
+            color: var(--success);
+            text-shadow: 0 0 10px var(--success-glow);
+        }
+        
+        .brake-value {
+            color: var(--danger);
+            text-shadow: 0 0 10px var(--danger-glow);
+        }
+        
+        .warning-panel {
+            background: linear-gradient(135deg, 
+                rgba(239, 68, 68, 0.1), 
+                rgba(245, 158, 11, 0.1));
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            border-radius: 15px;
+            padding: 15px;
+            margin-top: 20px;
+            animation: warning-pulse 1.5s infinite;
+        }
+        
+        @keyframes warning-pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        
+        .warning-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 10px;
+            color: var(--danger);
+        }
+        
+        .warning-list {
+            max-height: 150px;
+            overflow-y: auto;
+        }
+        
+        .warning-item {
+            background: rgba(239, 68, 68, 0.1);
+            padding: 8px 12px;
+            margin: 5px 0;
+            border-radius: 8px;
+            border-left: 3px solid var(--danger);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.85rem;
+        }
+        
+        .warning-item.warning {
+            border-left-color: var(--warning);
+            background: rgba(245, 158, 11, 0.1);
+        }
+        
+        .right-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        
+        .panel {
+            background: var(--panel);
+            border-radius: 15px;
+            padding: 20px;
+            border: 1px solid var(--glass-border);
+            backdrop-filter: blur(10px);
+        }
+        
+        .panel-title {
+            color: var(--primary);
+            font-size: 1rem;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .panel-title.ai {
+            color: var(--ai);
+        }
+        
+        .health-indicators {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        
+        .health-item {
+            background: var(--glass);
+            padding: 12px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            border-left: 4px solid var(--success);
+            transition: all 0.3s;
+        }
+        
+        .health-item:hover {
+            transform: translateX(5px);
+            background: rgba(0, 0, 0, 0.4);
+        }
+        
+        .health-icon {
+            font-size: 1.2rem;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            background: rgba(0, 0, 0, 0.2);
+        }
+        
+        .health-details {
+            flex: 1;
+        }
+        
+        .health-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+        
+        .health-name {
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+        
+        .health-status {
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 3px 8px;
+            border-radius: 12px;
+            background: var(--success);
+        }
+        
+        .health-progress {
+            width: 100%;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        
+        .health-bar {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 1s ease;
+        }
+        
+        .health-trend {
+            font-size: 0.7rem;
+            color: var(--gray);
+            margin-top: 2px;
+        }
+        
+        .trend-up { color: var(--success); }
+        .trend-down { color: var(--danger); }
+        
+        .predictive-alerts {
+            background: rgba(168, 85, 247, 0.1);
+            border-radius: 8px;
+            padding: 10px;
+            margin-top: 10px;
+        }
+        
+        .alert-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px;
+            font-size: 0.85rem;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        .alert-item:last-child {
+            border-bottom: none;
+        }
+        
+        .alert-icon {
+            color: var(--warning);
+        }
+        
+        .behavior-metrics {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        
+        .behavior-card {
+            background: var(--glass);
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+            transition: all 0.3s;
+        }
+        
+        .behavior-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+        }
+        
+        .behavior-card.danger {
+            border: 2px solid var(--danger);
+        }
+        
+        .behavior-card.warning {
+            border: 2px solid var(--warning);
+        }
+        
+        .behavior-value {
+            font-size: 2rem;
+            font-weight: 700;
+            margin: 8px 0;
+            font-family: 'Courier New', monospace;
+        }
+        
+        .behavior-label {
+            color: var(--gray);
+            font-size: 0.8rem;
+        }
+        
+        .safety-score {
+            text-align: center;
+            margin-top: 15px;
+        }
+        
+        .score-circle {
+            width: 100px;
+            height: 100px;
+            margin: 0 auto;
+            position: relative;
+        }
+        
+        .score-fill {
+            fill: none;
+            stroke: var(--primary);
+            stroke-width: 8;
+            stroke-linecap: round;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+            transition: stroke-dasharray 0.5s;
+            filter: drop-shadow(0 0 5px var(--primary));
+        }
+        
+        .score-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: var(--primary);
+            font-family: 'Courier New', monospace;
+        }
+        
+        .controls-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+        }
+        
+        .control-btn {
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            color: var(--light);
+            padding: 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            font-size: 0.75rem;
+        }
+        
+        .control-btn:hover {
+            background: rgba(59, 130, 246, 0.1);
+            transform: translateY(-2px);
+            border-color: var(--primary);
+        }
+        
+        .control-btn.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+            box-shadow: 0 0 15px var(--primary-glow);
+        }
+        
+        .control-btn.ai-active {
+            background: var(--ai);
+            border-color: var(--ai);
+            box-shadow: 0 0 15px var(--ai-glow);
+        }
+        
+        .control-btn.danger {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: rgba(239, 68, 68, 0.3);
+        }
+        
+        .control-btn.danger:hover {
+            background: rgba(239, 68, 68, 0.3);
+            border-color: var(--danger);
+        }
+        
+        .control-btn i {
+            font-size: 1.2rem;
+        }
+        
+        .connection-status {
+            position: fixed;
+            bottom: 15px;
+            right: 15px;
+            padding: 8px 16px;
+            background: rgba(16, 185, 129, 0.2);
+            color: var(--success);
+            border-radius: 20px;
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            font-size: 0.8rem;
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+        }
+        
+        .gear-indicator {
+            position: fixed;
+            bottom: 15px;
+            left: 15px;
+            width: 60px;
+            height: 60px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: var(--primary);
+            border: 2px solid rgba(59, 130, 246, 0.3);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            box-shadow: 0 0 20px rgba(59, 130, 246, 0.2);
+        }
+        
+        .indicators {
+            position: fixed;
+            top: 100px;
+            left: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 1000;
+        }
+        
+        .indicator {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.3);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            color: var(--warning);
+            font-size: 1.2rem;
+            transition: all 0.3s;
+        }
+        
+        .indicator.active {
+            background: rgba(245, 158, 11, 0.2);
+            border-color: var(--warning);
+            box-shadow: 0 0 15px var(--warning-glow);
+            animation: blink 1s infinite;
+        }
+        
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+        
+        .indicator.danger {
+            color: var(--danger);
+        }
+        
+        .indicator.danger.active {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: var(--danger);
+            box-shadow: 0 0 15px var(--danger-glow);
+        }
+        
+        .trip-info {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-top: 15px;
+        }
+        
+        .trip-card {
+            background: var(--glass);
+            padding: 10px;
+            border-radius: 8px;
+            text-align: center;
+            transition: all 0.3s;
+        }
+        
+        .trip-card:hover {
+            background: rgba(0, 0, 0, 0.4);
+        }
+        
+        .trip-value {
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin: 5px 0;
+            font-family: 'Courier New', monospace;
+        }
+        
+        .trip-label {
+            font-size: 0.75rem;
+            color: var(--gray);
+        }
+        
+        @media (max-width: 768px) {
+            .dashboard-container {
+                grid-template-columns: 1fr;
+                padding: 10px;
+            }
+            
+            .speed-display {
+                font-size: 5rem;
+            }
+            
+            .gauges-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            
+            .pedal-controls {
+                grid-template-columns: 1fr;
+            }
+            
+            .behavior-metrics {
+                grid-template-columns: 1fr;
+            }
+            
+            .controls-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            
+            .indicators {
+                top: 80px;
+                left: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="title-card">
+        <div class="title-content">
+            <h1>🚗 AI-Powered Vehicle Cockpit</h1>
+            <p>Advanced AI Driver Assistance & Predictive Analytics v3.0</p>
+        </div>
+        <div style="display: flex; gap: 10px;">
+            <div class="status-badge ai-badge" id="aiStatus">
+                <i class="fas fa-brain"></i>
+                <span>AI ACTIVE</span>
+            </div>
+            <div class="status-badge" id="systemStatus">
+                <i class="fas fa-circle"></i>
+                <span>CONNECTING</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="indicators">
+        <div class="indicator" id="leftIndicator" title="Left Indicator">
+            <i class="fas fa-arrow-left"></i>
+        </div>
+        <div class="indicator danger" id="hazardIndicator" title="Hazard Lights">
+            <i class="fas fa-exclamation-triangle"></i>
+        </div>
+        <div class="indicator" id="rightIndicator" title="Right Indicator">
+            <i class="fas fa-arrow-right"></i>
+        </div>
+    </div>
+
+    <div class="gear-indicator" id="gearIndicator">P</div>
+    
+    <div class="connection-status" id="connectionStatus">
+        <i class="fas fa-wifi"></i> Connecting...
+    </div>
+
+    <div class="dashboard-container">
+        <div class="main-panel">
+            <div class="ai-recommendation" id="aiRecommendation">
+                <div class="ai-icon">
+                    <i class="fas fa-robot"></i>
+                </div>
+                <div class="ai-content">
+                    <div class="ai-title">AI DRIVING ASSISTANT</div>
+                    <div class="ai-message" id="aiMessage">Analyzing driving patterns...</div>
+                    <div class="ai-confidence" id="aiConfidence">Confidence: 85%</div>
+                </div>
+            </div>
+            
+            <div class="digital-speedometer">
+                <div class="speed-display">
+                    <span id="speedValue">000</span>
+                    <span class="speed-unit">KM/H</span>
+                </div>
+                <div class="speed-gauge" id="speedGauge"></div>
+            </div>
+            
+            <div class="risk-indicator">
+                <div class="risk-level" id="riskLevel">0</div>
+                <div class="risk-details">
+                    <div style="display: flex; justify-content: space-between;">
+                        <span>Risk Assessment</span>
+                        <span id="riskPercent">0%</span>
+                    </div>
+                    <div class="risk-bar">
+                        <div class="risk-fill" id="riskBar" style="width: 0%;"></div>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--gray);">
+                        <span>Low</span>
+                        <span>Medium</span>
+                        <span>High</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="gauges-grid">
+                <div class="gauge">
+                    <div class="gauge-icon"><i class="fas fa-tachometer-alt"></i></div>
+                    <div class="gauge-value" id="rpmValue">0.8</div>
+                    <div class="gauge-label">RPM x1000</div>
+                </div>
+                <div class="gauge">
+                    <div class="gauge-icon"><i class="fas fa-thermometer-half"></i></div>
+                    <div class="gauge-value" id="tempValue">85</div>
+                    <div class="gauge-label">°C</div>
+                </div>
+                <div class="gauge">
+                    <div class="gauge-icon"><i class="fas fa-gas-pump"></i></div>
+                    <div class="gauge-value" id="fuelValue">78</div>
+                    <div class="gauge-label">%</div>
+                </div>
+                <div class="gauge">
+                    <div class="gauge-icon"><i class="fas fa-bolt"></i></div>
+                    <div class="gauge-value" id="batteryValue">12.6</div>
+                    <div class="gauge-label">VOLTS</div>
+                </div>
+            </div>
+            
+            <div class="warning-panel" id="warningPanel" style="display: none;">
+                <div class="warning-header">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <h3>WARNINGS</h3>
+                </div>
+                <div class="warning-list" id="warningList"></div>
+            </div>
+            
+            <div class="pedal-controls">
+                <div class="pedal-card accelerator-card">
+                    <div class="gauge-label">ACCELERATOR</div>
+                    <div class="pedal accelerator-pedal" id="acceleratorPedal">
+                        <div class="pedal-label">CLICK TO ACCELERATE</div>
+                    </div>
+                    <div class="pedal-value accelerator-value" id="throttleValue">0%</div>
+                    <div class="pedal-label">W KEY / CLICK & HOLD</div>
+                </div>
+                
+                <div class="pedal-card brake-card">
+                    <div class="gauge-label">BRAKE</div>
+                    <div class="pedal brake-pedal" id="brakePedal">
+                        <div class="pedal-label">CLICK TO BRAKE</div>
+                    </div>
+                    <div class="pedal-value brake-value" id="brakeValue">0%</div>
+                    <div class="pedal-label">S KEY / CLICK & HOLD</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="right-panel">
+            <div class="panel">
+                <div class="panel-title ai">
+                    <i class="fas fa-heartbeat"></i>
+                    AI Health Analytics
+                </div>
+                <div class="health-indicators" id="healthIndicators"></div>
+                <div class="predictive-alerts" id="predictiveAlerts"></div>
+            </div>
+            
+            <div class="panel">
+                <div class="panel-title ai">
+                    <i class="fas fa-chart-line"></i>
+                    AI Behavior Analysis
+                </div>
+                
+                <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 15px;">
+                    <div style="background: var(--ai); width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+                        <i class="fas fa-user"></i>
+                    </div>
+                    <div>
+                        <div style="font-weight: bold;" id="driverLevel">Intermediate Driver</div>
+                        <div style="font-size: 0.75rem; color: var(--gray);">Experience: <span id="driverExperience">65%</span></div>
+                    </div>
+                </div>
+                
+                <div class="behavior-metrics">
+                    <div class="behavior-card danger">
+                        <div class="behavior-value" id="harshBrakingValue">0</div>
+                        <div class="behavior-label">Harsh Braking</div>
+                    </div>
+                    <div class="behavior-card warning">
+                        <div class="behavior-value" id="rapidAccelValue">0</div>
+                        <div class="behavior-label">Rapid Acceleration</div>
+                    </div>
+                    <div class="behavior-card">
+                        <div class="behavior-value" id="smoothnessValue">100</div>
+                        <div class="behavior-label">Smoothness</div>
+                    </div>
+                    <div class="behavior-card">
+                        <div class="behavior-value" id="focusValue">100</div>
+                        <div class="behavior-label">Focus Score</div>
+                    </div>
+                </div>
+                
+                <div class="safety-score">
+                    <div class="panel-title" style="justify-content: center; margin-top: 15px;">
+                        <i class="fas fa-shield-alt"></i>
+                        Safety Score
+                    </div>
+                    <div class="score-circle">
+                        <svg width="100" height="100">
+                            <circle cx="50" cy="50" r="40" fill="none" stroke="#1e293b" stroke-width="8"/>
+                            <circle cx="50" cy="50" r="40" fill="none" stroke="var(--primary)" 
+                                    stroke-width="8" stroke-linecap="round" class="score-fill"
+                                    stroke-dasharray="251" stroke-dashoffset="50.2"/>
+                        </svg>
+                        <div class="score-text" id="safetyScoreValue">100</div>
+                    </div>
+                    <div style="margin-top: 8px; color: var(--gray); font-size: 0.85rem;">
+                        Style: <span id="drivingStyle" style="font-weight: bold; color: var(--primary);">Smooth</span>
+                    </div>
+                </div>
+                
+                <div style="margin-top: 15px; background: var(--glass); padding: 10px; border-radius: 8px;">
+                    <div style="display: flex; justify-content: space-between;">
+                        <span>Fuel Efficiency</span>
+                        <span id="fuelEfficiency">15.5 km/l</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="panel">
+                <div class="panel-title ai">
+                    <i class="fas fa-microchip"></i>
+                    AI Assistant Controls
+                </div>
+                <div class="controls-grid">
+                    <button class="control-btn ai-active" id="aiAssistBtn" onclick="toggleAIAssist()">
+                        <i class="fas fa-brain"></i>
+                        <span>AI Assist</span>
+                    </button>
+                    
+                    <button class="control-btn" id="adaptiveCruiseBtn" onclick="toggleAdaptiveCruise()">
+                        <i class="fas fa-car-cruise"></i>
+                        <span>Adaptive Cruise</span>
+                    </button>
+                    
+                    <button class="control-btn" id="laneAssistBtn" onclick="toggleLaneAssist()">
+                        <i class="fas fa-road"></i>
+                        <span>Lane Assist</span>
+                    </button>
+                    
+                    <button class="control-btn" id="ecoModeBtn" onclick="toggleEcoMode()">
+                        <i class="fas fa-leaf"></i>
+                        <span>Eco Mode</span>
+                    </button>
+                    
+                    <button class="control-btn" id="sportModeBtn" onclick="toggleSportMode()">
+                        <i class="fas fa-tachometer-alt"></i>
+                        <span>Sport Mode</span>
+                    </button>
+                    
+                    <button class="control-btn" id="driverMonitorBtn" onclick="toggleDriverMonitor()">
+                        <i class="fas fa-user-check"></i>
+                        <span>Driver Monitor</span>
+                    </button>
+                </div>
+                
+                <div class="panel-title" style="margin-top: 20px;">
+                    <i class="fas fa-car"></i>
+                    Vehicle Controls
+                </div>
+                <div class="controls-grid">
+                    <button class="control-btn" id="engineBtn" onclick="toggleEngine()">
+                        <i class="fas fa-power-off"></i>
+                        <span>Engine</span>
+                    </button>
+                    
+                    <button class="control-btn" id="parkingBrakeBtn" onclick="toggleParkingBrake()">
+                        <i class="fas fa-parking"></i>
+                        <span>Park Brake</span>
+                    </button>
+                    
+                    <button class="control-btn" id="headlightsBtn" onclick="toggleHeadlights()">
+                        <i class="fas fa-lightbulb"></i>
+                        <span>Lights</span>
+                    </button>
+                    
+                    <button class="control-btn" id="leftIndicatorBtn" onclick="toggleIndicator('left')">
+                        <i class="fas fa-arrow-left"></i>
+                        <span>Left</span>
+                    </button>
+                    
+                    <button class="control-btn" id="rightIndicatorBtn" onclick="toggleIndicator('right')">
+                        <i class="fas fa-arrow-right"></i>
+                        <span>Right</span>
+                    </button>
+                    
+                    <button class="control-btn" id="hazardBtn" onclick="toggleHazard()">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        <span>Hazard</span>
+                    </button>
+                    
+                    <button class="control-btn" id="doorsBtn" onclick="toggleDoors()">
+                        <i class="fas fa-car-side"></i>
+                        <span>Doors</span>
+                    </button>
+                    
+                    <button class="control-btn" id="seatbeltBtn" onclick="toggleSeatbelt()">
+                        <i class="fas fa-user-shield"></i>
+                        <span>Seatbelt</span>
+                    </button>
+                    
+                    <button class="control-btn" onclick="resetTrip()">
+                        <i class="fas fa-redo"></i>
+                        <span>Reset Trip</span>
+                    </button>
+                    
+                    <button class="control-btn danger" onclick="emergencyStop()">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        <span>E-Stop</span>
+                    </button>
+                </div>
+                
+                <div class="trip-info">
+                    <div class="trip-card">
+                        <div class="trip-label">Trip Time</div>
+                        <div class="trip-value" id="tripTime">00:00</div>
+                    </div>
+                    <div class="trip-card">
+                        <div class="trip-label">Distance</div>
+                        <div class="trip-value" id="tripDistance">0.00 km</div>
+                    </div>
+                    <div class="trip-card">
+                        <div class="trip-label">Anomaly</div>
+                        <div class="trip-value" id="anomalyScore">0%</div>
+                    </div>
+                    <div class="trip-card">
+                        <div class="trip-label">Fatigue</div>
+                        <div class="trip-value" id="fatigueLevel">0%</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ws;
+        let engineOn = false;
+        let parkingBrake = true;
+        let headlights = false;
+        let leftIndicator = false;
+        let rightIndicator = false;
+        let hazardLights = false;
+        let doorsLocked = true;
+        let seatbeltOn = false;
+        let aiAssistActive = true;
+        let adaptiveCruise = false;
+        let laneAssist = true;
+        let driverMonitoring = true;
+        let ecoMode = false;
+        let sportMode = false;
+        
+        function initWebSocket() {
+            const hostname = window.location.hostname;
+            ws = new WebSocket('ws://' + hostname + ':81/');
+            
+            ws.onopen = function() {
+                console.log('Connected to AI vehicle cockpit');
+                updateConnectionStatus(true);
+                document.getElementById('systemStatus').innerHTML = 
+                    '<i class="fas fa-circle"></i><span>CONNECTED</span>';
+                document.getElementById('systemStatus').style.background = 'var(--success)';
+            };
+            
+            ws.onclose = function() {
+                console.log('Disconnected');
+                updateConnectionStatus(false);
+                document.getElementById('systemStatus').innerHTML = 
+                    '<i class="fas fa-circle"></i><span>DISCONNECTED</span>';
+                document.getElementById('systemStatus').style.background = 'var(--danger)';
+                setTimeout(initWebSocket, 2000);
+            };
+            
+            ws.onerror = function(error) {
+                console.error('WebSocket error:', error);
+            };
+            
+            ws.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    updateDashboard(data);
+                } catch (error) {
+                    console.error('Error parsing message:', error);
+                }
+            };
+        }
+        
+        function updateConnectionStatus(connected) {
+            const status = document.getElementById('connectionStatus');
+            if (connected) {
+                status.innerHTML = '<i class="fas fa-wifi"></i> Connected';
+                status.style.background = 'rgba(16, 185, 129, 0.2)';
+                status.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+            } else {
+                status.innerHTML = '<i class="fas fa-wifi-slash"></i> Disconnected';
+                status.style.background = 'rgba(239, 68, 68, 0.2)';
+                status.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+            }
+        }
+        
+        function updateDashboard(data) {
+            document.getElementById('speedValue').textContent = Math.round(data.speed || 0).toString().padStart(3, '0');
+            updateSpeedGauge(data.speed || 0);
+            
+            document.getElementById('rpmValue').textContent = ((data.rpm || 800) / 1000).toFixed(1);
+            document.getElementById('tempValue').textContent = Math.round(data.engineTemp || 85);
+            document.getElementById('fuelValue').textContent = Math.round(data.fuelLevel || 78);
+            document.getElementById('batteryValue').textContent = (data.batteryVoltage || 12.6).toFixed(1);
+            
+            document.getElementById('throttleValue').textContent = Math.round(data.throttle || 0) + '%';
+            document.getElementById('brakeValue').textContent = Math.round(data.brakePressure || 0) + '%';
+            
+            document.getElementById('aiMessage').textContent = data.aiRecommendation || 'Analyzing driving patterns...';
+            document.getElementById('aiConfidence').textContent = 'Confidence: ' + Math.round((data.aiConfidence || 0.85) * 100) + '%';
+            document.getElementById('fuelEfficiency').textContent = (data.fuelEfficiency || 15.5).toFixed(1) + ' km/l';
+            document.getElementById('anomalyScore').textContent = Math.round(data.anomalyScore || 0) + '%';
+            document.getElementById('fatigueLevel').textContent = Math.round(data.fatigueLevel || 0) + '%';
+            
+            const riskLevel = data.riskLevel || 0;
+            document.getElementById('riskLevel').textContent = Math.round(riskLevel / 10);
+            document.getElementById('riskPercent').textContent = Math.round(riskLevel) + '%';
+            document.getElementById('riskBar').style.width = riskLevel + '%';
+            
+            document.getElementById('harshBrakingValue').textContent = data.harshBraking || 0;
+            document.getElementById('rapidAccelValue').textContent = data.rapidAcceleration || 0;
+            document.getElementById('smoothnessValue').textContent = Math.round(data.smoothnessScore || 100);
+            document.getElementById('focusValue').textContent = Math.round(data.focusScore || 100);
+            document.getElementById('safetyScoreValue').textContent = Math.round(data.safetyScore || 100);
+            document.getElementById('drivingStyle').textContent = data.drivingStyle || 'Smooth';
+            
+            const scorePercent = data.safetyScore || 100;
+            const scoreOffset = 251 * (1 - scorePercent / 100);
+            document.querySelector('.score-fill').style.strokeDashoffset = scoreOffset;
+            
+            document.getElementById('driverLevel').textContent = data.driverLevel || 'Intermediate Driver';
+            document.getElementById('driverExperience').textContent = Math.round(data.driverExperience || 65) + '%';
+            
+            engineOn = data.engineOn || false;
+            document.getElementById('engineBtn').classList.toggle('active', engineOn);
+            document.getElementById('engineBtn').innerHTML = 
+                `<i class="fas fa-power-off"></i><span>${engineOn ? 'Stop' : 'Start'}</span>`;
+            
+            parkingBrake = data.parkingBrake !== undefined ? data.parkingBrake : true;
+            document.getElementById('parkingBrakeBtn').classList.toggle('active', parkingBrake);
+            document.getElementById('parkingBrakeBtn').innerHTML = 
+                `<i class="fas fa-parking"></i><span>${parkingBrake ? 'Release' : 'Set'}</span>`;
+            
+            const gear = parkingBrake ? 'P' : (data.gear === 0 ? 'N' : (data.gear || 1));
+            document.getElementById('gearIndicator').textContent = gear;
+            
+            headlights = data.headlights || false;
+            document.getElementById('headlightsBtn').classList.toggle('active', headlights);
+            
+            leftIndicator = data.leftIndicator || false;
+            rightIndicator = data.rightIndicator || false;
+            hazardLights = data.hazardLights || false;
+            
+            document.getElementById('leftIndicator').classList.toggle('active', leftIndicator);
+            document.getElementById('rightIndicator').classList.toggle('active', rightIndicator);
+            document.getElementById('hazardIndicator').classList.toggle('active', hazardLights);
+            
+            document.getElementById('leftIndicatorBtn').classList.toggle('active', leftIndicator);
+            document.getElementById('rightIndicatorBtn').classList.toggle('active', rightIndicator);
+            document.getElementById('hazardBtn').classList.toggle('active', hazardLights);
+            
+            doorsLocked = data.doorsLocked !== undefined ? data.doorsLocked : true;
+            document.getElementById('doorsBtn').classList.toggle('active', doorsLocked);
+            document.getElementById('doorsBtn').innerHTML = 
+                `<i class="fas fa-car-side"></i><span>${doorsLocked ? 'Unlock' : 'Lock'}</span>`;
+            
+            seatbeltOn = data.seatbeltOn || false;
+            document.getElementById('seatbeltBtn').classList.toggle('active', seatbeltOn);
+            
+            aiAssistActive = data.aiAssistActive !== undefined ? data.aiAssistActive : true;
+            adaptiveCruise = data.adaptiveCruise || false;
+            laneAssist = data.laneAssist !== undefined ? data.laneAssist : true;
+            driverMonitoring = data.driverMonitoring !== undefined ? data.driverMonitoring : true;
+            ecoMode = data.ecoMode || false;
+            sportMode = data.sportMode || false;
+            
+            document.getElementById('aiAssistBtn').classList.toggle('active', aiAssistActive);
+            document.getElementById('adaptiveCruiseBtn').classList.toggle('active', adaptiveCruise);
+            document.getElementById('laneAssistBtn').classList.toggle('active', laneAssist);
+            document.getElementById('driverMonitorBtn').classList.toggle('active', driverMonitoring);
+            document.getElementById('ecoModeBtn').classList.toggle('active', ecoMode);
+            document.getElementById('sportModeBtn').classList.toggle('active', sportMode);
+            
+            document.getElementById('tripTime').textContent = data.tripTime || '00:00';
+            document.getElementById('tripDistance').textContent = (data.tripDistance || '0.00') + ' km';
+            
+            updateHealthIndicators(data.healthIndicators || []);
+            updatePredictiveAlerts(data.predictions || []);
+            updateWarnings(data.warnings || [], data.warningCount || 0);
+            
+            if (data.aiAssistActive) {
+                document.getElementById('aiStatus').innerHTML = 
+                    '<i class="fas fa-brain"></i><span>AI ACTIVE</span>';
+            } else {
+                document.getElementById('aiStatus').innerHTML = 
+                    '<i class="fas fa-robot"></i><span>AI STANDBY</span>';
+            }
+            
+            if (data.warningCount > 0) {
+                document.getElementById('systemStatus').innerHTML = 
+                    '<i class="fas fa-exclamation-triangle"></i><span>' + data.warningCount + ' WARNINGS</span>';
+                document.getElementById('systemStatus').style.background = 'var(--danger)';
+            } else if (engineOn) {
+                document.getElementById('systemStatus').innerHTML = 
+                    '<i class="fas fa-circle"></i><span>ENGINE RUNNING</span>';
+                document.getElementById('systemStatus').style.background = 'var(--success)';
+            } else {
+                document.getElementById('systemStatus').innerHTML = 
+                    '<i class="fas fa-circle"></i><span>READY</span>';
+                document.getElementById('systemStatus').style.background = 'var(--primary)';
+            }
+        }
+        
+        function updateSpeedGauge(speed) {
+            const gauge = document.getElementById('speedGauge');
+            gauge.innerHTML = '';
+            
+            const segments = 20;
+            const maxSpeed = 200;
+            
+            for (let i = 0; i < segments; i++) {
+                const segment = document.createElement('div');
+                segment.className = 'gauge-segment';
+                
+                const segmentSpeed = (i + 1) * (maxSpeed / segments);
+                
+                if (speed >= segmentSpeed) {
+                    if (segmentSpeed <= 120) {
+                        segment.classList.add('active');
+                    } else if (segmentSpeed <= 160) {
+                        segment.classList.add('warning');
+                    } else {
+                        segment.classList.add('danger');
+                    }
+                }
+                
+                gauge.appendChild(segment);
+            }
+        }
+        
+        function updateHealthIndicators(indicators) {
+            const container = document.getElementById('healthIndicators');
+            container.innerHTML = '';
+            
+            if (indicators.length === 0) {
+                indicators = [
+                    { id: 'brake', name: 'Brakes', icon: 'fa-car-brake', value: 100, status: 'Good', color: '#10b981', trend: 0, lifetime: 365 },
+                    { id: 'engine', name: 'Engine', icon: 'fa-engine', value: 100, status: 'Good', color: '#10b981', trend: 0, lifetime: 180 },
+                    { id: 'battery', name: 'Battery', icon: 'fa-battery-full', value: 95, status: 'Good', color: '#10b981', trend: -0.5, lifetime: 200 },
+                    { id: 'tire', name: 'Tires', icon: 'fa-circle', value: 92, status: 'Good', color: '#10b981', trend: -0.2, lifetime: 150 }
+                ];
+            }
+            
+            indicators.forEach(indicator => {
+                const healthItem = document.createElement('div');
+                healthItem.className = 'health-item';
+                healthItem.style.borderLeftColor = indicator.color;
+                
+                const trendClass = indicator.trend > 0 ? 'trend-up' : (indicator.trend < 0 ? 'trend-down' : '');
+                const trendIcon = indicator.trend > 0 ? '↑' : (indicator.trend < 0 ? '↓' : '→');
+                
+                healthItem.innerHTML = `
+                    <div class="health-icon" style="color: ${indicator.color};">
+                        <i class="fas ${indicator.icon}"></i>
+                    </div>
+                    <div class="health-details">
+                        <div class="health-header">
+                            <div class="health-name">${indicator.name}</div>
+                            <div class="health-status" style="background: ${indicator.color};">${indicator.status}</div>
+                        </div>
+                        <div class="health-progress">
+                            <div class="health-bar" style="width: ${indicator.value}%; background: ${indicator.color};"></div>
+                        </div>
+                        <div class="health-trend ${trendClass}">
+                            ${trendIcon} ${Math.abs(indicator.trend).toFixed(1)}% | Lifetime: ${indicator.lifetime}d
+                        </div>
+                    </div>
+                `;
+                
+                container.appendChild(healthItem);
+            });
+        }
+        
+        function updatePredictiveAlerts(predictions) {
+            const container = document.getElementById('predictiveAlerts');
+            container.innerHTML = '<div style="margin-bottom: 10px; color: var(--ai);">🔮 Predictive Alerts</div>';
+            
+            if (predictions && predictions.length > 0) {
+                predictions.forEach(pred => {
+                    const components = ['Brakes', 'Engine', 'Battery', 'Tires', 'Transmission'];
+                    const alertItem = document.createElement('div');
+                    alertItem.className = 'alert-item';
+                    
+                    alertItem.innerHTML = `
+                        <div class="alert-icon"><i class="fas fa-exclamation-triangle"></i></div>
+                        <div>
+                            <div style="font-weight: bold;">${components[pred.component]}</div>
+                            <div style="font-size: 0.7rem;">Failure Probability: ${Math.round(pred.probability)}%</div>
+                            <div style="font-size: 0.7rem;">Lifetime: ${pred.lifetime} days</div>
+                        </div>
+                    `;
+                    
+                    container.appendChild(alertItem);
+                });
+            } else {
+                container.innerHTML += '<div style="color: var(--gray); font-size: 0.85rem;">No predictive alerts</div>';
+            }
+        }
+        
+        function updateWarnings(warnings, count) {
+            const warningPanel = document.getElementById('warningPanel');
+            const warningList = document.getElementById('warningList');
+            
+            warningList.innerHTML = '';
+            
+            if (count > 0) {
+                warningPanel.style.display = 'block';
+                
+                warnings.forEach(warning => {
+                    const warningItem = document.createElement('div');
+                    warningItem.className = 'warning-item';
+                    
+                    if (warning.includes('Warning') || warning.includes('Check')) {
+                        warningItem.classList.add('warning');
+                    }
+                    
+                    warningItem.innerHTML = `
+                        <i class="fas fa-exclamation-circle"></i>
+                        <span>${warning}</span>
+                    `;
+                    
+                    warningList.appendChild(warningItem);
+                });
+            } else {
+                warningPanel.style.display = 'none';
+            }
+        }
+        
+        const acceleratorPedal = document.getElementById('acceleratorPedal');
+        const brakePedal = document.getElementById('brakePedal');
+        
+        function setupPedal(pedal, action) {
+            pedal.addEventListener('mousedown', () => {
+                if (action === 'accelerator' && (!engineOn || parkingBrake)) {
+                    alert('Please start engine and release parking brake first.');
+                    return;
+                }
+                pedal.classList.add('pressed');
+                sendWebSocket({ action: action, state: 'press' });
+            });
+            
+            pedal.addEventListener('mouseup', () => {
+                pedal.classList.remove('pressed');
+                sendWebSocket({ action: action, state: 'release' });
+            });
+            
+            pedal.addEventListener('mouseleave', () => {
+                if (pedal.classList.contains('pressed')) {
+                    pedal.classList.remove('pressed');
+                    sendWebSocket({ action: action, state: 'release' });
+                }
+            });
+            
+            pedal.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                pedal.dispatchEvent(new Event('mousedown'));
+            });
+            
+            pedal.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                pedal.dispatchEvent(new Event('mouseup'));
+            });
+        }
+        
+        setupPedal(acceleratorPedal, 'accelerator');
+        setupPedal(brakePedal, 'brake');
+        
+        function toggleEngine() {
+            engineOn = !engineOn;
+            sendWebSocket({ engine: engineOn });
+        }
+        
+        function toggleParkingBrake() {
+            parkingBrake = !parkingBrake;
+            sendWebSocket({ parkingBrake: parkingBrake });
+        }
+        
+        function toggleHeadlights() {
+            headlights = !headlights;
+            sendWebSocket({ headlights: headlights });
+        }
+        
+        function toggleIndicator(type) {
+            if (type === 'left') {
+                leftIndicator = !leftIndicator;
+                if (leftIndicator) hazardLights = false;
+                sendWebSocket({ leftIndicator: leftIndicator });
+            } else {
+                rightIndicator = !rightIndicator;
+                if (rightIndicator) hazardLights = false;
+                sendWebSocket({ rightIndicator: rightIndicator });
+            }
+        }
+        
+        function toggleHazard() {
+            hazardLights = !hazardLights;
+            if (hazardLights) {
+                leftIndicator = true;
+                rightIndicator = true;
+            }
+            sendWebSocket({ hazardLights: hazardLights });
+        }
+        
+        function toggleDoors() {
+            doorsLocked = !doorsLocked;
+            sendWebSocket({ doorsLocked: doorsLocked });
+        }
+        
+        function toggleSeatbelt() {
+            seatbeltOn = !seatbeltOn;
+            sendWebSocket({ seatbelt: seatbeltOn });
+        }
+        
+        function toggleAIAssist() {
+            aiAssistActive = !aiAssistActive;
+            sendWebSocket({ aiAssist: aiAssistActive });
+        }
+        
+        function toggleAdaptiveCruise() {
+            adaptiveCruise = !adaptiveCruise;
+            sendWebSocket({ adaptiveCruise: adaptiveCruise });
+        }
+        
+        function toggleLaneAssist() {
+            laneAssist = !laneAssist;
+            sendWebSocket({ laneAssist: laneAssist });
+        }
+        
+        function toggleDriverMonitor() {
+            driverMonitoring = !driverMonitoring;
+            sendWebSocket({ driverMonitoring: driverMonitoring });
+        }
+        
+        function toggleEcoMode() {
+            ecoMode = !ecoMode;
+            if (ecoMode && sportMode) {
+                sportMode = false;
+                sendWebSocket({ sportMode: false });
+            }
+            sendWebSocket({ ecoMode: ecoMode });
+        }
+        
+        function toggleSportMode() {
+            sportMode = !sportMode;
+            if (sportMode && ecoMode) {
+                ecoMode = false;
+                sendWebSocket({ ecoMode: false });
+            }
+            sendWebSocket({ sportMode: sportMode });
+        }
+        
+        function emergencyStop() {
+            if (confirm('Activate emergency stop? This will engage parking brake and cut throttle.')) {
+                sendWebSocket({ emergencyStop: true });
+            }
+        }
+        
+        function resetTrip() {
+            if (confirm('Reset all trip data? This will clear current trip statistics.')) {
+                sendWebSocket({ reset: true });
+            }
+        }
+        
+        function sendWebSocket(data) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify(data));
+                console.log('Sent:', data);
+            } else {
+                console.error('WebSocket not connected');
+                alert('Not connected to vehicle. Please refresh the page.');
+            }
+        }
+        
+        document.addEventListener('keydown', (e) => {
+            switch(e.key.toLowerCase()) {
+                case 'w':
+                case 'arrowup':
+                    acceleratorPedal.dispatchEvent(new Event('mousedown'));
+                    break;
+                    
+                case 's':
+                case 'arrowdown':
+                    brakePedal.dispatchEvent(new Event('mousedown'));
+                    break;
+                    
+                case ' ':
+                    emergencyStop();
+                    break;
+                    
+                case 'p':
+                    toggleParkingBrake();
+                    break;
+                    
+                case 'e':
+                    toggleEngine();
+                    break;
+                    
+                case 'l':
+                    toggleHeadlights();
+                    break;
+                    
+                case '[':
+                    toggleIndicator('left');
+                    break;
+                    
+                case ']':
+                    toggleIndicator('right');
+                    break;
+                    
+                case 'h':
+                    toggleHazard();
+                    break;
+                    
+                case 'd':
+                    toggleDoors();
+                    break;
+                    
+                case 'b':
+                    toggleSeatbelt();
+                    break;
+                    
+                case 'a':
+                    toggleAIAssist();
+                    break;
+                    
+                case 'c':
+                    toggleAdaptiveCruise();
+                    break;
+            }
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            switch(e.key.toLowerCase()) {
+                case 'w':
+                case 'arrowup':
+                    acceleratorPedal.dispatchEvent(new Event('mouseup'));
+                    break;
+                    
+                case 's':
+                case 'arrowdown':
+                    brakePedal.dispatchEvent(new Event('mouseup'));
+                    break;
+            }
+        });
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            initWebSocket();
+            console.log('AI Dashboard initialized');
+            updateSpeedGauge(0);
+        });
+    </script>
+</body>
+</html>
+)rawliteral";
+
+  server.send(200, "text/html", html);
+}
